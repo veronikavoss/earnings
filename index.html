@@ -509,6 +509,12 @@
             KR: { label: '한국 기준금리', valText: '-', changeNum: null, chgVal: 0, rawVal: null }
         };
         const policyRateHistoryMap = {};
+        const cpiDataMap = {
+            US: { label: '미국 CPI', valText: '-', changeNum: null, chgVal: 0, rawVal: null },
+            JP: { label: '일본 CPI', valText: '-', changeNum: null, chgVal: 0, rawVal: null },
+            KR: { label: '한국 CPI', valText: '-', changeNum: null, chgVal: 0, rawVal: null }
+        };
+        const cpiHistoryMap = {};
         const bondRotationKeys = ['US', 'KR', 'JP'];
         let currentBondIndex = 0;
         let bondAnimationTimer = null;
@@ -1105,6 +1111,11 @@
                 { key: 'USDEUR', defaultLabel: '달러/유로 (USD/EUR)' }
             ],
             [
+                { key: 'US_cpi', defaultLabel: '미국 CPI' },
+                { key: 'JP_cpi', defaultLabel: '일본 CPI' },
+                { key: 'KR_cpi', defaultLabel: '한국 CPI' }
+            ],
+            [
                 { key: 'US_policy', defaultLabel: '미국 기준금리' },
                 { key: 'JP_policy', defaultLabel: '일본 기준금리' },
                 { key: 'KR_policy', defaultLabel: '한국 기준금리' }
@@ -1152,6 +1163,11 @@
 
         function getLiveMacroDataByKey(key) {
             if (fxDataMap[key]) return { data: fxDataMap[key], suffix: fxDataMap[key].suffix || '%' };
+            if (key.endsWith('_cpi')) {
+                const country = key.split('_')[0];
+                const c = cpiDataMap[country];
+                return c ? { data: c, suffix: '%p' } : null;
+            }
             if (key.endsWith('_policy')) {
                 const country = key.split('_')[0];
                 const p = policyRateDataMap[country];
@@ -1391,6 +1407,30 @@
                 formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p`,
                 getLive: () => bondDataMap.JP.long
             },
+            US_cpi: {
+                title: '미국 CPI (소비자물가 YoY)',
+                isCpi: true,
+                country: 'US',
+                formatVal: v => v.toFixed(2) + '%',
+                formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p (전월 대비)`,
+                getLive: () => cpiDataMap.US
+            },
+            JP_cpi: {
+                title: '일본 CPI (소비자물가 YoY)',
+                isCpi: true,
+                country: 'JP',
+                formatVal: v => v.toFixed(2) + '%',
+                formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p (전월 대비)`,
+                getLive: () => cpiDataMap.JP
+            },
+            KR_cpi: {
+                title: '한국 CPI (소비자물가 YoY)',
+                isCpi: true,
+                country: 'KR',
+                formatVal: v => v.toFixed(2) + '%',
+                formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p (전월 대비)`,
+                getLive: () => cpiDataMap.KR
+            },
             US_policy: {
                 title: '미국 기준금리 (Fed 상단)',
                 isPolicyRate: true,
@@ -1560,6 +1600,37 @@
             const pCfg = PERIOD_CONFIG[period] || PERIOD_CONFIG['1m'];
             const includeYear = (period === '1y' || period === '3y' || period === '5y');
             const mult = (typeof meta.getMultiplier === 'function' ? meta.getMultiplier() : meta.multiplier) || 1;
+
+            // 소비자물가지수(CPI, 월별 YoY %) 시계열 (BIS WS_LONG_CPI + FRED - 최대 5년)
+            if (meta.isCpi && meta.country) {
+                if (!cpiHistoryMap[meta.country] || cpiHistoryMap[meta.country].length === 0) {
+                    await fetchPolicyRates().catch(() => null);
+                }
+                const rawSeries = cpiHistoryMap[meta.country] || [];
+                if (rawSeries.length > 0) {
+                    const cutoff = new Date();
+                    cutoff.setDate(cutoff.getDate() - pCfg.days);
+                    const cutoffStr = cutoff.toISOString().slice(0, 10);
+                    let filtered = rawSeries.filter(p => p.date >= cutoffStr);
+                    if (filtered.length < 3) filtered = rawSeries.slice(-Math.min(rawSeries.length, 6));
+                    const mapped = filtered.map(p => {
+                        const ym = p.month || `${p.dateStr.slice(0, 4)}-${p.dateStr.slice(4, 6)}`;
+                        const label = `${ym.slice(2, 4)}년 ${ym.slice(5, 7)}월`;
+                        return {
+                            dateStr: p.dateStr,
+                            label,
+                            value: p.value,
+                            open: p.value,
+                            high: p.value,
+                            low: p.value,
+                            close: p.value
+                        };
+                    });
+                    macroHistoryCache[cacheKey] = mapped;
+                    return mapped;
+                }
+                return null;
+            }
 
             // 중앙은행 기준금리 시계열 (NY Fed / BIS / 한국은행 - 최대 5년)
             if (meta.isPolicyRate && meta.country) {
@@ -2027,7 +2098,7 @@
             });
 
             const live = meta.getLive ? meta.getLive() : null;
-            const signVal = meta.isPolicyRate ? (live?.chgVal || 0) : (live?.changeNum || 0);
+            const signVal = (meta.isPolicyRate || meta.isCpi) ? (live?.chgVal || 0) : (live?.changeNum || 0);
             const isUp = (live && signVal > 0);
             const isDown = (live && signVal < 0);
 
@@ -2059,7 +2130,7 @@
                     ? Math.max(...points.map(p => p.high ?? p.value))
                     : Math.max(...points.map(p => p.value));
                 popStartDate.textContent = points[0].label;
-                popEndDate.textContent = `${points[points.length - 1].label} (오늘)`;
+                popEndDate.textContent = `${points[points.length - 1].label} (${meta.isCpi ? '최신' : '오늘'})`;
                 popMinMax.textContent = `최저 ${meta.formatVal(minV)} · 최고 ${meta.formatVal(maxV)}`;
                 renderMacroPopoverChart(points, isUp, meta, activePopupChartType);
             } else {
@@ -2661,16 +2732,18 @@
         }
 
         async function fetchPolicyRates() {
-            const endpoints = ['/api/policy-rates?v=5y', 'https://earnings.bad-none.workers.dev/api/policy-rates?v=5y'];
+            const endpoints = ['/api/policy-rates?v=5y2', 'https://earnings.bad-none.workers.dev/api/policy-rates?v=5y2'];
             for (const url of endpoints) {
                 try {
-                    const res = await fetchWithTimeout(url, { timeout: 5500 });
+                    const res = await fetchWithTimeout(url, { timeout: 6000 });
                     if (res.ok) {
                         const json = await res.json();
                         if (json && json.ok && json.rates) {
                             ['US', 'JP', 'KR'].forEach(c => {
                                 if (json.rates[c]) policyRateDataMap[c] = json.rates[c];
                                 if (json.history && Array.isArray(json.history[c])) policyRateHistoryMap[c] = json.history[c];
+                                if (json.cpi && json.cpi[c]) cpiDataMap[c] = json.cpi[c];
+                                if (json.cpiHistory && Array.isArray(json.cpiHistory[c])) cpiHistoryMap[c] = json.cpiHistory[c];
                             });
                             return true;
                         }

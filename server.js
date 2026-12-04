@@ -353,7 +353,7 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // API: 한·미·일 기준금리 조회 (5년 시계열 + 전월 대비 변동폭)
+    // API: 한·미·일 기준금리 & CPI 조회 (5년 시계열 + 전월 대비 변동폭)
     if (pathname === '/api/policy-rates') {
         try {
             const now = new Date();
@@ -361,8 +361,12 @@ const server = http.createServer(async (req, res) => {
             start.setFullYear(start.getFullYear() - 5);
             const startStr = start.toISOString().slice(0, 10);
             const endStr = now.toISOString().slice(0, 10);
+            const cpiStart = new Date(now);
+            cpiStart.setFullYear(cpiStart.getFullYear() - 6);
+            const cpiStartMonth = cpiStart.toISOString().slice(0, 7);
+            const fredStartStr = cpiStart.toISOString().slice(0, 10);
 
-            const [nyRes, bisRes, bokRes] = await Promise.allSettled([
+            const [nyRes, bisRes, bokRes, bisCpiRes, fredCpiRes] = await Promise.allSettled([
                 fetch(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${startStr}&endDate=${endStr}`, {
                     headers: { 'Accept': 'application/json', 'User-Agent': 'EarningsViewer/1.0' }
                 }).then(r => r.ok ? r.json() : null),
@@ -371,11 +375,19 @@ const server = http.createServer(async (req, res) => {
                 }).then(r => r.ok ? r.text() : null),
                 fetch('https://www.bok.or.kr/portal/main/main.do', {
                     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' }
+                }).then(r => r.ok ? r.text() : null),
+                fetch(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_LONG_CPI/1.0/M.US+JP+KR.771?startPeriod=${cpiStartMonth}&detail=dataonly&format=csv`, {
+                    headers: { 'Accept': 'text/csv', 'User-Agent': 'EarningsViewer/1.0' }
+                }).then(r => r.ok ? r.text() : null),
+                fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=${fredStartStr}`, {
+                    headers: { 'Accept': 'text/csv', 'User-Agent': 'EarningsViewer/1.0' }
                 }).then(r => r.ok ? r.text() : null)
             ]);
 
             const history = { US: [], JP: [], KR: [] };
             const rates = {};
+            const cpiHistory = { US: [], JP: [], KR: [] };
+            const cpi = {};
             const summarizeSeries = (series) => {
                 if (!series || series.length === 0) return null;
                 const latest = series[series.length - 1];
@@ -444,8 +456,50 @@ const server = http.createServer(async (req, res) => {
             const krSum = summarizeSeries(history.KR);
             if (krSum) rates.KR = { label: '한국 기준금리', valText: `${krSum.latest.value.toFixed(2)}%`, rawVal: krSum.latest.value, chgVal: krSum.momDiff, changeNum: krSum.momDiff, effectiveDate: krSum.latest.date };
 
+            if (bisCpiRes.status === 'fulfilled' && typeof bisCpiRes.value === 'string') {
+                const parsedCpi = { US: [], JP: [], KR: [] };
+                for (const line of bisCpiRes.value.split(/\r?\n/)) {
+                    const m = line.match(/^M,(US|JP|KR),771,(\d{4}-\d{2}),(-?\d+(?:\.\d+)?)/);
+                    if (m) {
+                        const v = parseFloat(m[3]);
+                        if (!isNaN(v)) parsedCpi[m[1]].push({ month: m[2], date: `${m[2]}-01`, dateStr: `${m[2].replace(/-/g, '')}01`, value: Number(v.toFixed(2)) });
+                    }
+                }
+                ['US', 'JP', 'KR'].forEach(c => { cpiHistory[c] = parsedCpi[c].sort((a, b) => a.month.localeCompare(b.month)); });
+            }
+
+            if (fredCpiRes.status === 'fulfilled' && typeof fredCpiRes.value === 'string') {
+                const idxByMonth = {};
+                for (const line of fredCpiRes.value.split(/\r?\n/)) {
+                    const m = line.match(/^(\d{4}-\d{2})-\d{2},([0-9.]+)/);
+                    if (m) idxByMonth[m[1]] = parseFloat(m[2]);
+                }
+                const lastBisMonth = cpiHistory.US.length > 0 ? cpiHistory.US[cpiHistory.US.length - 1].month : '';
+                for (const ym of Object.keys(idxByMonth).sort()) {
+                    if (ym > lastBisMonth) {
+                        const [y, mo] = ym.split('-');
+                        const prevYm = `${Number(y) - 1}-${mo}`;
+                        if (idxByMonth[prevYm] > 0) {
+                            const yoy = ((idxByMonth[ym] / idxByMonth[prevYm]) - 1) * 100;
+                            cpiHistory.US.push({ month: ym, date: `${ym}-01`, dateStr: `${ym.replace(/-/g, '')}01`, value: Number(yoy.toFixed(2)) });
+                        }
+                    }
+                }
+            }
+
+            const cpiLabels = { US: '미국 CPI', JP: '일본 CPI', KR: '한국 CPI' };
+            ['US', 'JP', 'KR'].forEach(c => {
+                const s = cpiHistory[c];
+                if (s.length > 0) {
+                    const latest = s[s.length - 1];
+                    const prev = s.length >= 2 ? s[s.length - 2] : latest;
+                    const momDiff = Number((latest.value - prev.value).toFixed(2));
+                    cpi[c] = { label: cpiLabels[c], valText: `${latest.value.toFixed(2)}%`, rawVal: latest.value, chgVal: momDiff, changeNum: momDiff, effectiveDate: latest.month };
+                }
+            });
+
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: true, rates, history }));
+            res.end(JSON.stringify({ ok: true, rates, history, cpi, cpiHistory }));
         } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ ok: false, error: err.message }));
