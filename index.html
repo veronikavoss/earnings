@@ -124,28 +124,34 @@
                             <span id="cmSubtitleBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200/80">OECD 38 · BRICS 5</span>
                             <span id="cmPeriodBadge" class="text-[10px] sm:text-[11px] text-gray-500">불러오는 중...</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2">
-                            <!-- 분기 성장률 기준 토글 (전기비 QoQ / 전년동기비 YoY) -->
-                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="분기 성장률 기준">
-                                <button type="button" data-cm-qmode="qoq" title="직전 분기 대비 성장률 (계절조정, 뉴스/내각부 발표 기준)" class="cm-qmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전기비 QoQ</button>
-                                <button type="button" data-cm-qmode="yoy" title="전년 같은 분기 대비 성장률 (연간 성장률과 동일 기준)" class="cm-qmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">전년비 YoY</button>
+                        <div class="flex flex-col gap-1.5 shrink-0">
+                            <!-- 1행: 분기 기준 토글(좌) + 그룹 필터(우) -->
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <!-- 분기 성장률 기준 토글 (전기비 QoQ / 전년동기비 YoY) -->
+                                <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="분기 성장률 기준">
+                                    <button type="button" data-cm-qmode="qoq" title="직전 분기 대비 성장률 (계절조정, 뉴스/내각부 발표 기준)" class="cm-qmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전기비 QoQ</button>
+                                    <button type="button" data-cm-qmode="yoy" title="전년 같은 분기 대비 성장률 (연간 성장률과 동일 기준)" class="cm-qmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">전년비 YoY</button>
+                                </div>
+                                <!-- 그룹 필터 탭 -->
+                                <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="국가 그룹 필터">
+                                    <button type="button" data-cm-filter="ALL" class="cm-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전체 <span class="text-[10px] opacity-80">43</span></button>
+                                    <button type="button" data-cm-filter="OECD" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">OECD <span class="text-[10px] opacity-75">38</span></button>
+                                    <button type="button" data-cm-filter="BRICS" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">BRICS <span class="text-[10px] opacity-75">5</span></button>
+                                </div>
                             </div>
-                            <!-- 그룹 필터 탭 -->
-                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="국가 그룹 필터">
-                                <button type="button" data-cm-filter="ALL" class="cm-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전체 <span class="text-[10px] opacity-80">43</span></button>
-                                <button type="button" data-cm-filter="OECD" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">OECD <span class="text-[10px] opacity-75">38</span></button>
-                                <button type="button" data-cm-filter="BRICS" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">BRICS <span class="text-[10px] opacity-75">5</span></button>
-                            </div>
-                            <!-- 국가명 빠른 검색 -->
-                            <div class="relative flex-grow sm:flex-grow-0">
-                                <input type="text" id="cmSearchInput" placeholder="국가 검색..." autocomplete="off"
-                                       class="w-full sm:w-32 pl-2.5 pr-6 py-1 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 placeholder:text-gray-400">
-                                <button type="button" id="cmSearchClear" title="검색어 지우기" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 cursor-pointer">&times;</button>
-                            </div>
-                            <!-- 통화 표시 토글 (달러 USD / 원화 KRW) -->
-                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="통화 표시 단위">
-                                <button type="button" data-cm-currency="USD" title="명목 GDP 및 1인당 GNI를 달러($)로 표시" class="cm-currency-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">달러 $</button>
-                                <button type="button" data-cm-currency="KRW" title="실시간 USD/KRW 환율을 적용해 원화(₩)로 환산 표시" class="cm-currency-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">원화 ₩</button>
+                            <!-- 2행: 통화 표시 토글(전기비/전년비 밑 좌측 정렬) + 국가 검색(우측 끝 정렬) -->
+                            <div class="flex items-center justify-between gap-2">
+                                <!-- 통화 표시 토글 (달러 USD / 원화 KRW) -->
+                                <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium shrink-0" role="group" aria-label="통화 표시 단위">
+                                    <button type="button" data-cm-currency="USD" title="명목 GDP 및 1인당 GNI를 달러($)로 표시" class="cm-currency-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">달러 $</button>
+                                    <button type="button" data-cm-currency="KRW" title="실시간 USD/KRW 환율을 적용해 원화(₩)로 환산 표시" class="cm-currency-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">원화 ₩</button>
+                                </div>
+                                <!-- 국가명 빠른 검색 -->
+                                <div class="relative ml-auto">
+                                    <input type="text" id="cmSearchInput" placeholder="국가 검색..." autocomplete="off"
+                                           class="w-36 sm:w-40 pl-2.5 pr-6 py-1 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 placeholder:text-gray-400">
+                                    <button type="button" id="cmSearchClear" title="검색어 지우기" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 cursor-pointer">&times;</button>
+                                </div>
                             </div>
                         </div>
                     </div>
