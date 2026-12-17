@@ -69,6 +69,22 @@
             -webkit-appearance: none; 
             margin: 0; 
         }
+        /* 주요국 경제 데이터 표 스크롤 및 고정 1열 */
+        .cm-sticky-col {
+            position: sticky;
+            left: 0;
+            z-index: 10;
+            box-shadow: 2px 0 4px -2px rgba(15, 23, 42, 0.08);
+        }
+        .cm-th-sortable {
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .cm-th-sortable:hover {
+            background-color: rgba(219, 234, 254, 0.55);
+            color: #1d4ed8;
+        }
     </style>
 </head>
 <body class="bg-gray-100 min-h-screen font-sans py-4 sm:py-6 px-2 sm:px-6 lg:px-8">
@@ -98,6 +114,59 @@
             <div id="macroExpandedView" class="space-y-2 sm:space-y-2.5">
                 <div id="expandedIndexCard" class="w-full bg-gray-50/90 border border-gray-200 rounded-lg px-0.5 py-1 sm:px-3 sm:py-1.5 shadow-sm divide-y divide-gray-200/80"></div>
                 <div id="expandedMacroCard" class="w-full bg-gray-50/90 border border-gray-200 rounded-lg px-0.5 py-1 sm:px-3 sm:py-1.5 shadow-sm divide-y divide-gray-200/80"></div>
+
+                <!-- 주요국 경제 데이터 표 (OECD 38개국 + BRICS 5개국, 홈 화면 전용) -->
+                <div id="countryMacroCard" class="w-full bg-gray-50/90 border border-gray-200 rounded-lg shadow-sm overflow-hidden">
+                    <!-- 상단 헤더 & 필터/검색 바 -->
+                    <div class="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-gray-200/90 bg-white/70 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <h2 class="text-sm sm:text-base font-bold text-gray-800 tracking-tight">주요국 경제 데이터</h2>
+                            <span id="cmSubtitleBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200/80">OECD 38 · BRICS 5</span>
+                            <span id="cmPeriodBadge" class="text-[10px] sm:text-[11px] text-gray-500">불러오는 중...</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <!-- 그룹 필터 탭 -->
+                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="국가 그룹 필터">
+                                <button type="button" data-cm-filter="ALL" class="cm-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전체 <span class="text-[10px] opacity-80">43</span></button>
+                                <button type="button" data-cm-filter="OECD" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">OECD <span class="text-[10px] opacity-75">38</span></button>
+                                <button type="button" data-cm-filter="BRICS" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">BRICS <span class="text-[10px] opacity-75">5</span></button>
+                            </div>
+                            <!-- 국가명 빠른 검색 -->
+                            <div class="relative flex-grow sm:flex-grow-0">
+                                <input type="text" id="cmSearchInput" placeholder="국가 검색..." autocomplete="off"
+                                       class="w-full sm:w-36 pl-2.5 pr-6 py-1 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 placeholder:text-gray-400">
+                                <button type="button" id="cmSearchClear" title="검색어 지우기" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 cursor-pointer">&times;</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 테이블 영역 (가로 스크롤 + 1열 국가명 고정) -->
+                    <div id="cmTableScrollWrapper" class="overflow-x-auto bg-white">
+                        <table class="w-full border-collapse text-right whitespace-nowrap">
+                            <thead id="cmTableHead" class="bg-gray-50/95 border-b border-gray-200 text-[10.5px] sm:text-xs text-gray-600 font-semibold"></thead>
+                            <tbody id="cmTableBody" class="divide-y divide-gray-100 text-[11px] sm:text-xs text-gray-800">
+                                <tr>
+                                    <td colspan="9" class="py-8 text-center text-gray-400 text-xs">
+                                        주요국 경제 데이터를 불러오는 중입니다...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- 펼치기/접기 및 출처 푸터 -->
+                    <div class="px-3 py-2 sm:px-4 bg-gray-50/90 border-t border-gray-200/80 flex flex-col sm:flex-row items-center justify-between gap-2">
+                        <div id="cmSourceInfo" class="text-[10px] sm:text-[11px] text-gray-500 text-center sm:text-left">
+                            출처: IMF WEO · World Bank · OECD QNA (분기 성장률 전년동기대비 YoY)
+                        </div>
+                        <button type="button" id="cmToggleExpandBtn" class="hidden inline-flex items-center gap-1 px-3 py-1 rounded-md text-xs font-semibold text-blue-600 bg-white hover:bg-blue-50 border border-blue-200/90 shadow-xs transition-colors cursor-pointer">
+                            <span id="cmToggleExpandText">전체 43개국 보기</span>
+                            <svg id="cmToggleExpandIcon" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <!-- [검색 후] 컴팩트 2줄 순환 뷰 (환율·국채 윗줄, 지수·원자재 아랫줄 + 좌우 화살표 버튼 유지) -->
@@ -596,6 +665,7 @@
         window.addEventListener('DOMContentLoaded', async () => {
             buildExpandedMacroViews();
             initMacroPopoverEvents();
+            initCountryMacroTable();
             await fetchMacroIndicators();
             setInterval(fetchMacroIndicators, 60000);
             startMacroRotations();
@@ -3501,6 +3571,351 @@
         function showLoader(show) {
             if (show) loader.classList.remove('hidden');
             else loader.classList.add('hidden');
+        }
+
+        // --- 6. 주요국 경제 데이터 표 (OECD 38 + BRICS 5) ---
+        const cmState = {
+            data: null,
+            filter: 'ALL',       // 'ALL' | 'OECD' | 'BRICS'
+            search: '',
+            sortKey: 'gdpBillions',
+            sortDir: 'desc',     // 'desc' | 'asc'
+            expanded: false,
+            defaultLimit: 15
+        };
+
+        const CM_ISO2_MAP = {
+            USA: 'us', CHN: 'cn', DEU: 'de', JPN: 'jp', GBR: 'gb', IND: 'in', FRA: 'fr', RUS: 'ru',
+            ITA: 'it', CAN: 'ca', BRA: 'br', ESP: 'es', KOR: 'kr', AUS: 'au', MEX: 'mx', TUR: 'tr',
+            NLD: 'nl', CHE: 'ch', POL: 'pl', BEL: 'be', IRL: 'ie', SWE: 'se', ISR: 'il', AUT: 'at',
+            NOR: 'no', DNK: 'dk', COL: 'co', ZAF: 'za', CZE: 'cz', CHL: 'cl', PRT: 'pt', FIN: 'fi',
+            GRC: 'gr', NZL: 'nz', HUN: 'hu', SVK: 'sk', CRI: 'cr', LUX: 'lu', LTU: 'lt', SVN: 'si',
+            LVA: 'lv', EST: 'ee', ISL: 'is'
+        };
+
+        const CM_ENGLISH_ALIASES = {
+            USA: 'united states america us', CHN: 'china cn', DEU: 'germany de', JPN: 'japan jp',
+            GBR: 'united kingdom uk britain', IND: 'india in', FRA: 'france fr', RUS: 'russia ru',
+            ITA: 'italy it', CAN: 'canada ca', BRA: 'brazil br', ESP: 'spain es',
+            KOR: 'south korea kr', AUS: 'australia au', MEX: 'mexico mx', TUR: 'turkey turkiye tr',
+            NLD: 'netherlands nl', CHE: 'switzerland ch', POL: 'poland pl', BEL: 'belgium be',
+            IRL: 'ireland ie', SWE: 'sweden se', ISR: 'israel il', AUT: 'austria at',
+            NOR: 'norway no', DNK: 'denmark dk', COL: 'colombia co', ZAF: 'south africa za',
+            CZE: 'czechia czech cz', CHL: 'chile cl', PRT: 'portugal pt', FIN: 'finland fi',
+            GRC: 'greece gr', NZL: 'new zealand nz', HUN: 'hungary hu', SVK: 'slovakia sk',
+            CRI: 'costa rica cr', LUX: 'luxembourg lu', LTU: 'lithuania lt', SVN: 'slovenia si',
+            LVA: 'latvia lv', EST: 'estonia ee', ISL: 'iceland is'
+        };
+
+        function formatCountryGdp(billions) {
+            if (billions == null || isNaN(billions)) return '<span class="text-gray-300">-</span>';
+            if (billions >= 1000) {
+                return `$${(billions / 1000).toFixed(2)}T`;
+            }
+            return `$${billions.toFixed(1)}B`;
+        }
+
+        function formatGrowthHtml(val, tooltipPrefix = '') {
+            if (val == null || isNaN(val)) {
+                return '<span class="text-gray-300 font-mono">-</span>';
+            }
+            const num = Number(val);
+            const titleAttr = tooltipPrefix ? ` title="${tooltipPrefix}: ${num > 0 ? '+' : ''}${num.toFixed(2)}%"` : '';
+            if (Math.abs(num) < 0.05) {
+                return `<span class="text-gray-500 font-medium font-mono"${titleAttr}>- 0.0%</span>`;
+            }
+            if (num > 0) {
+                return `<span class="text-red-600 font-semibold font-mono"${titleAttr}><span class="text-[9px] sm:text-[10px]">▲</span> ${num.toFixed(1)}%</span>`;
+            }
+            return `<span class="text-blue-600 font-semibold font-mono"${titleAttr}><span class="text-[9px] sm:text-[10px]">▼</span> ${Math.abs(num).toFixed(1)}%</span>`;
+        }
+
+        function formatQuarterShort(qStr) {
+            const m = String(qStr || '').match(/^(\d{4})-Q([1-4])$/);
+            return m ? `${m[1].slice(2)}Q${m[2]}` : qStr;
+        }
+
+        function formatQuarterTitle(qStr) {
+            const m = String(qStr || '').match(/^(\d{4})-Q([1-4])$/);
+            return m ? `${m[1]}년 ${m[2]}분기 실질 GDP 성장률 (전년동기대비 YoY)` : qStr;
+        }
+
+        function formatGniPerCapita(val) {
+            if (val == null || isNaN(val)) return '<span class="text-gray-300">-</span>';
+            return `$${Math.round(val).toLocaleString('en-US')}`;
+        }
+
+        function formatDebtRatio(val) {
+            if (val == null || isNaN(val)) return '<span class="text-gray-300">-</span>';
+            return `${Number(val).toFixed(1)}%`;
+        }
+
+        function initCountryMacroTable() {
+            const filterBtns = document.querySelectorAll('.cm-filter-btn');
+            const searchInput = document.getElementById('cmSearchInput');
+            const searchClear = document.getElementById('cmSearchClear');
+            const toggleBtn = document.getElementById('cmToggleExpandBtn');
+
+            filterBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    cmState.filter = btn.dataset.cmFilter || 'ALL';
+                    cmState.expanded = false;
+                    filterBtns.forEach(b => {
+                        const active = b === btn;
+                        b.className = active
+                            ? 'cm-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer'
+                            : 'cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer';
+                    });
+                    renderCountryMacroTable();
+                });
+            });
+
+            if (searchInput) {
+                searchInput.addEventListener('input', () => {
+                    cmState.search = searchInput.value.trim();
+                    if (searchClear) searchClear.classList.toggle('hidden', !cmState.search);
+                    renderCountryMacroTable();
+                });
+            }
+
+            if (searchClear && searchInput) {
+                searchClear.addEventListener('click', () => {
+                    searchInput.value = '';
+                    cmState.search = '';
+                    searchClear.classList.add('hidden');
+                    renderCountryMacroTable();
+                    searchInput.focus();
+                });
+            }
+
+            if (toggleBtn) {
+                toggleBtn.addEventListener('click', () => {
+                    cmState.expanded = !cmState.expanded;
+                    renderCountryMacroTable();
+                });
+            }
+
+            fetchCountryMacroTable();
+        }
+
+        async function fetchCountryMacroTable() {
+            const periodBadge = document.getElementById('cmPeriodBadge');
+            const tbody = document.getElementById('cmTableBody');
+            const endpoints = ['/api/country-macro', 'https://earnings.bad-none.workers.dev/api/country-macro'];
+
+            let loaded = null;
+            for (const url of endpoints) {
+                try {
+                    const res = await fetchWithTimeout(url, { timeout: 15000 });
+                    if (!res.ok) continue;
+                    const json = await res.json();
+                    if (json && json.ok && Array.isArray(json.countries) && json.countries.length > 0) {
+                        loaded = json;
+                        break;
+                    }
+                } catch (_) {}
+            }
+
+            if (!loaded) {
+                if (periodBadge) periodBadge.textContent = '로딩 실패';
+                if (tbody) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="9" class="py-8 text-center text-gray-500 text-xs">
+                                주요국 경제 데이터를 불러오지 못했습니다.
+                                <button type="button" onclick="fetchCountryMacroTable()" class="ml-2 px-2.5 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded border border-blue-200 font-semibold cursor-pointer">다시 시도</button>
+                            </td>
+                        </tr>
+                    `;
+                }
+                return;
+            }
+
+            cmState.data = loaded;
+
+            if (periodBadge) {
+                const modeLabel = loaded.sourceMode === 'live' ? '실시간 공식 API' : (loaded.sourceMode === 'hybrid' ? '공식 API + 보완' : '최신 스냅샷');
+                periodBadge.textContent = `${loaded.annualYear}년 기준 · 분기 YoY · ${modeLabel}`;
+            }
+
+            const sourceInfo = document.getElementById('cmSourceInfo');
+            if (sourceInfo && loaded.sources) {
+                sourceInfo.textContent = `출처: ${loaded.sources.gdp} · ${loaded.sources.gniPerCapita} · ${loaded.sources.quarterly} · 부채비율(일반정부 총부채/GDP)`;
+            }
+
+            renderCountryMacroTable();
+        }
+
+        function getCmSortValue(country, key) {
+            if (key === 'name') return country.name || '';
+            if (key.startsWith('q:')) {
+                const qKey = key.slice(2);
+                const v = country.quarters ? country.quarters[qKey] : null;
+                return v == null ? null : Number(v);
+            }
+            const v = country[key];
+            return v == null ? null : Number(v);
+        }
+
+        function handleCmSort(key) {
+            if (cmState.sortKey === key) {
+                cmState.sortDir = cmState.sortDir === 'desc' ? 'asc' : 'desc';
+            } else {
+                cmState.sortKey = key;
+                cmState.sortDir = key === 'name' ? 'asc' : 'desc';
+            }
+            renderCountryMacroTable();
+        }
+
+        function renderCountryMacroTable() {
+            const thead = document.getElementById('cmTableHead');
+            const tbody = document.getElementById('cmTableBody');
+            const toggleBtn = document.getElementById('cmToggleExpandBtn');
+            const toggleText = document.getElementById('cmToggleExpandText');
+            const toggleIcon = document.getElementById('cmToggleExpandIcon');
+            if (!cmState.data || !thead || !tbody) return;
+
+            const { countries, quarters, annualYear, gniYear } = cmState.data;
+            const columns = [
+                { key: 'name', label: '국가', sub: '', align: 'left', sticky: true },
+                { key: 'gdpBillions', label: 'GDP', sub: `${annualYear} 명목`, align: 'right' },
+                { key: 'annualGrowth', label: '연간 성장률', sub: `${annualYear} 실질`, align: 'right' },
+                ...quarters.map(q => ({
+                    key: `q:${q}`,
+                    label: formatQuarterShort(q),
+                    sub: '분기 YoY',
+                    title: formatQuarterTitle(q),
+                    align: 'right',
+                    isQuarter: true
+                })),
+                { key: 'gniPerCapita', label: '1인당 GNI', sub: `${gniYear || annualYear} USD`, align: 'right' },
+                { key: 'debtToGdp', label: '부채 비율', sub: 'GDP 대비', align: 'right' }
+            ];
+
+            // 헤더 렌더링
+            thead.innerHTML = `<tr>${columns.map(col => {
+                const isActive = cmState.sortKey === col.key;
+                const arrow = isActive
+                    ? `<span class="ml-0.5 text-blue-600 text-[9px]">${cmState.sortDir === 'desc' ? '▼' : '▲'}</span>`
+                    : `<span class="ml-0.5 text-gray-300 text-[9px]">↕</span>`;
+                const stickyCls = col.sticky ? 'cm-sticky-col bg-gray-50 text-left pl-3 pr-2.5 sm:pl-4 sm:pr-3' : 'px-2 sm:px-2.5 text-right';
+                const activeCls = isActive ? 'text-blue-700 bg-blue-50/50' : '';
+                const titleAttr = col.title ? ` title="${col.title}"` : '';
+                return `
+                    <th scope="col" data-cm-sort="${col.key}" class="cm-th-sortable py-2 ${stickyCls} ${activeCls}"${titleAttr}>
+                        <div class="inline-flex items-center ${col.sticky ? 'justify-start' : 'justify-end'} gap-0.5 leading-tight">
+                            <span>${col.label}</span>${arrow}
+                        </div>
+                        ${col.sub ? `<div class="text-[9px] sm:text-[10px] font-normal text-gray-400 leading-tight mt-0.5">${col.sub}</div>` : ''}
+                    </th>
+                `;
+            }).join('')}</tr>`;
+
+            thead.querySelectorAll('[data-cm-sort]').forEach(th => {
+                th.addEventListener('click', () => handleCmSort(th.dataset.cmSort));
+            });
+
+            // 필터링
+            const qSearch = cmState.search.toLowerCase();
+            let filtered = countries.filter(c => {
+                if (cmState.filter !== 'ALL' && c.group !== cmState.filter) return false;
+                if (qSearch) {
+                    const alias = CM_ENGLISH_ALIASES[c.code] || '';
+                    const hay = `${c.name} ${c.code} ${c.group} ${alias}`.toLowerCase();
+                    if (!hay.includes(qSearch)) return false;
+                }
+                return true;
+            });
+
+            // 정렬 (null 값은 항상 하단 배치)
+            filtered.sort((a, b) => {
+                const va = getCmSortValue(a, cmState.sortKey);
+                const vb = getCmSortValue(b, cmState.sortKey);
+                if (va == null && vb == null) return 0;
+                if (va == null) return 1;
+                if (vb == null) return -1;
+                if (cmState.sortKey === 'name') {
+                    return cmState.sortDir === 'asc'
+                        ? String(va).localeCompare(String(vb), 'ko')
+                        : String(vb).localeCompare(String(va), 'ko');
+                }
+                return cmState.sortDir === 'desc' ? (vb - va) : (va - vb);
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="${columns.length}" class="py-8 text-center text-gray-400 text-xs">
+                            '${cmState.search.replace(/</g, '&lt;')}'에 일치하는 국가가 없습니다.
+                        </td>
+                    </tr>
+                `;
+                if (toggleBtn) toggleBtn.classList.add('hidden');
+                return;
+            }
+
+            const shouldLimit = !cmState.expanded && !qSearch && filtered.length > cmState.defaultLimit;
+            const visibleList = shouldLimit ? filtered.slice(0, cmState.defaultLimit) : filtered;
+
+            // 본문 행 렌더링
+            tbody.innerHTML = visibleList.map((c, idx) => {
+                const isKorea = c.code === 'KOR';
+                const isBrics = c.group === 'BRICS';
+                const rowBg = isKorea
+                    ? 'bg-blue-50/75 hover:bg-blue-50'
+                    : (idx % 2 === 1 ? 'bg-gray-50/40 hover:bg-blue-50/30' : 'bg-white hover:bg-blue-50/30');
+                const stickyBg = isKorea
+                    ? 'bg-[#eff6ff] border-l-2 border-l-blue-500'
+                    : (idx % 2 === 1 ? 'bg-[#f9fafb]' : 'bg-white');
+                const nameWeight = isKorea ? 'font-bold text-blue-900' : 'font-semibold text-gray-800';
+                const bricsBadge = isBrics
+                    ? '<span class="ml-1 inline-flex items-center px-1 py-0.2 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/90 leading-tight">BRICS</span>'
+                    : '';
+
+                const quarterCells = quarters.map(q => {
+                    const val = c.quarters ? c.quarters[q] : null;
+                    return `<td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(val, `${c.name} ${formatQuarterShort(q)} YoY`)}</td>`;
+                }).join('');
+
+                const iso2 = CM_ISO2_MAP[c.code];
+                const flagHtml = iso2
+                    ? `<img src="https://flagcdn.com/w20/${iso2}.png" srcset="https://flagcdn.com/w40/${iso2}.png 2x" alt="" width="16" height="12" class="w-4 h-3 object-cover rounded-[2px] border border-gray-200/80 shrink-0" loading="lazy" onerror="this.outerHTML='<span class=\\'text-xs leading-none\\'>${c.flag || ''}</span>'">`
+                    : `<span class="text-sm leading-none" aria-hidden="true">${c.flag || ''}</span>`;
+
+                return `
+                    <tr class="${rowBg} transition-colors">
+                        <td class="cm-sticky-col ${stickyBg} text-left pl-2.5 pr-2.5 sm:pl-3.5 sm:pr-3 py-2">
+                            <div class="inline-flex items-center gap-1.5">
+                                <span class="text-[10px] text-gray-400 font-mono w-4 text-right inline-block">${idx + 1}</span>
+                                ${flagHtml}
+                                <span class="${nameWeight}">${c.name}</span>${bricsBadge}
+                            </div>
+                        </td>
+                        <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${c.name} ${c.gdpYear}년 명목 GDP: $${c.gdpBillions != null ? c.gdpBillions.toLocaleString('en-US') : '-'}B">${formatCountryGdp(c.gdpBillions)}</td>
+                        <td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(c.annualGrowth, `${c.name} ${c.annualYear}년 연간 실질 성장률`)}</td>
+                        ${quarterCells}
+                        <td class="px-2 sm:px-2.5 py-2 font-mono text-gray-700" title="${c.name} ${c.gniYear}년 1인당 GNI (World Bank Atlas)">${formatGniPerCapita(c.gniPerCapita)}</td>
+                        <td class="px-2 sm:px-2.5 py-2 font-mono ${c.debtToGdp >= 100 ? 'font-semibold text-gray-900' : 'text-gray-700'}" title="${c.name} ${c.debtYear}년 일반정부 총부채 / GDP">${formatDebtRatio(c.debtToGdp)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            // 펼치기/접기 버튼 갱신
+            if (toggleBtn && toggleText && toggleIcon) {
+                if (!qSearch && filtered.length > cmState.defaultLimit) {
+                    toggleBtn.classList.remove('hidden');
+                    if (cmState.expanded) {
+                        toggleText.textContent = `상위 ${cmState.defaultLimit}개국만 보기`;
+                        toggleIcon.classList.add('rotate-180');
+                    } else {
+                        const restCount = filtered.length - cmState.defaultLimit;
+                        toggleText.textContent = `전체 ${filtered.length}개국 보기 (+${restCount})`;
+                        toggleIcon.classList.remove('rotate-180');
+                    }
+                } else {
+                    toggleBtn.classList.add('hidden');
+                }
+            }
         }
     </script>
 </body>
