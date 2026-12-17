@@ -142,6 +142,11 @@
                                        class="w-full sm:w-32 pl-2.5 pr-6 py-1 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 placeholder:text-gray-400">
                                 <button type="button" id="cmSearchClear" title="검색어 지우기" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 cursor-pointer">&times;</button>
                             </div>
+                            <!-- 통화 표시 토글 (달러 USD / 원화 KRW) -->
+                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="통화 표시 단위">
+                                <button type="button" data-cm-currency="USD" title="명목 GDP 및 1인당 GNI를 달러($)로 표시" class="cm-currency-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">달러 $</button>
+                                <button type="button" data-cm-currency="KRW" title="실시간 USD/KRW 환율을 적용해 원화(₩)로 환산 표시" class="cm-currency-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">원화 ₩</button>
+                            </div>
                         </div>
                     </div>
 
@@ -2799,6 +2804,10 @@
             // 지수 및 메인 전체 나열 뷰 즉시 갱신
             updateCurrentIndexDisplay(true);
             updateExpandedMacroView();
+            if (typeof cmState !== 'undefined' && cmState.data && cmState.currency === 'KRW') {
+                updateCmPeriodBadge();
+                renderCountryMacroTable();
+            }
 
             if (fxLoaded && fetchedData) {
                 fetchedData.exchangeSource = '실시간 외환시장';
@@ -3583,12 +3592,20 @@
             data: null,
             filter: 'ALL',       // 'ALL' | 'OECD' | 'BRICS'
             qMode: 'qoq',        // 'qoq' (전기비) | 'yoy' (전년동기비)
+            currency: 'USD',     // 'USD' | 'KRW'
             search: '',
             sortKey: 'gdpBillions',
             sortDir: 'desc',     // 'desc' | 'asc'
             expanded: false,
             defaultLimit: 15
         };
+
+        function getCmUsdKrwRate() {
+            const live = (typeof fxDataMap !== 'undefined' && fxDataMap['USDKRW'] && fxDataMap['USDKRW'].rawVal > 0)
+                ? fxDataMap['USDKRW'].rawVal
+                : (typeof usdToKrwRate === 'number' && usdToKrwRate > 0 ? usdToKrwRate : 1350);
+            return live;
+        }
 
         const CM_ISO2_MAP = {
             USA: 'us', CHN: 'cn', DEU: 'de', JPN: 'jp', GBR: 'gb', IND: 'in', FRA: 'fr', RUS: 'ru',
@@ -3615,10 +3632,33 @@
 
         function formatCountryGdp(billions) {
             if (billions == null || isNaN(billions)) return '<span class="text-gray-300">-</span>';
+            if (cmState.currency === 'KRW') {
+                const rate = getCmUsdKrwRate();
+                const trillionsKrw = (billions * rate) / 1000; // 조원 단위
+                if (trillionsKrw >= 100) {
+                    return `${Math.round(trillionsKrw).toLocaleString('ko-KR')}조`;
+                }
+                return `${trillionsKrw.toFixed(1)}조`;
+            }
             if (billions >= 1000) {
                 return `$${(billions / 1000).toFixed(2)}T`;
             }
             return `$${billions.toFixed(1)}B`;
+        }
+
+        function formatCountryGdpTitle(c) {
+            if (c.gdpBillions == null || isNaN(c.gdpBillions)) return '';
+            if (cmState.currency === 'KRW') {
+                const rate = getCmUsdKrwRate();
+                const trillionsKrw = (c.gdpBillions * rate) / 1000;
+                const gyeong = Math.floor(trillionsKrw / 10000);
+                const remJo = Math.round(trillionsKrw % 10000);
+                const readable = gyeong > 0
+                    ? `약 ${gyeong}경 ${remJo.toLocaleString('ko-KR')}조원`
+                    : `약 ${Math.round(trillionsKrw).toLocaleString('ko-KR')}조원`;
+                return `${c.name} ${c.gdpYear}년 명목 GDP: ${readable} (적용 환율 ${rate.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원/USD)`;
+            }
+            return `${c.name} ${c.gdpYear}년 명목 GDP: $${c.gdpBillions.toLocaleString('en-US')}B`;
         }
 
         function formatGrowthHtml(val, tooltipPrefix = '', includeSaar = false) {
@@ -3661,12 +3701,35 @@
             const loaded = cmState.data;
             const modeLabel = loaded.sourceMode === 'live' ? '실시간 공식 API' : (loaded.sourceMode === 'hybrid' ? '공식 API + 보완' : '최신 스냅샷');
             const qLabel = cmState.qMode === 'qoq' ? '분기 전기비(QoQ)' : '분기 전년동기비(YoY)';
-            periodBadge.textContent = `${loaded.annualYear}년 기준 · ${qLabel} · ${modeLabel}`;
+            const fxSuffix = cmState.currency === 'KRW'
+                ? ` · 환율 ${Math.round(getCmUsdKrwRate()).toLocaleString('ko-KR')}원`
+                : '';
+            periodBadge.textContent = `${loaded.annualYear}년 기준 · ${qLabel}${fxSuffix} · ${modeLabel}`;
         }
 
         function formatGniPerCapita(val) {
             if (val == null || isNaN(val)) return '<span class="text-gray-300">-</span>';
+            if (cmState.currency === 'KRW') {
+                const rate = getCmUsdKrwRate();
+                const manwon = Math.round((val * rate) / 10000);
+                return `${manwon.toLocaleString('ko-KR')}만`;
+            }
             return `$${Math.round(val).toLocaleString('en-US')}`;
+        }
+
+        function formatGniPerCapitaTitle(c) {
+            if (c.gniPerCapita == null || isNaN(c.gniPerCapita)) return '';
+            if (cmState.currency === 'KRW') {
+                const rate = getCmUsdKrwRate();
+                const manwon = Math.round((c.gniPerCapita * rate) / 10000);
+                const eok = Math.floor(manwon / 10000);
+                const remMan = manwon % 10000;
+                const readable = eok > 0
+                    ? `약 ${eok}억 ${remMan.toLocaleString('ko-KR')}만원`
+                    : `약 ${manwon.toLocaleString('ko-KR')}만원`;
+                return `${c.name} ${c.gniYear}년 1인당 GNI: ${readable} (적용 환율 ${rate.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원/USD)`;
+            }
+            return `${c.name} ${c.gniYear}년 1인당 GNI (World Bank Atlas): $${Math.round(c.gniPerCapita).toLocaleString('en-US')}`;
         }
 
         function formatDebtRatio(val) {
@@ -3676,10 +3739,25 @@
 
         function initCountryMacroTable() {
             const qModeBtns = document.querySelectorAll('.cm-qmode-btn');
+            const currencyBtns = document.querySelectorAll('.cm-currency-btn');
             const filterBtns = document.querySelectorAll('.cm-filter-btn');
             const searchInput = document.getElementById('cmSearchInput');
             const searchClear = document.getElementById('cmSearchClear');
             const toggleBtn = document.getElementById('cmToggleExpandBtn');
+
+            currencyBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    cmState.currency = btn.dataset.cmCurrency === 'KRW' ? 'KRW' : 'USD';
+                    currencyBtns.forEach(b => {
+                        const active = b === btn;
+                        b.className = active
+                            ? 'cm-currency-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer'
+                            : 'cm-currency-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer';
+                    });
+                    updateCmPeriodBadge();
+                    renderCountryMacroTable();
+                });
+            });
 
             qModeBtns.forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -3820,10 +3898,11 @@
 
             const { countries, quarters, annualYear, gniYear } = cmState.data;
             const isQoq = cmState.qMode === 'qoq';
+            const isKrw = cmState.currency === 'KRW';
             const qSubLabel = isQoq ? '분기 QoQ' : '분기 YoY';
             const columns = [
                 { key: 'name', label: '국가', sub: '', align: 'left', sticky: true },
-                { key: 'gdpBillions', label: 'GDP', sub: `${annualYear} 명목`, align: 'right' },
+                { key: 'gdpBillions', label: 'GDP', sub: isKrw ? `${annualYear} 조원` : `${annualYear} 명목`, align: 'right' },
                 { key: 'annualGrowth', label: '연간 성장률', sub: `${annualYear} 실질`, align: 'right' },
                 ...quarters.map(q => ({
                     key: `q:${q}`,
@@ -3833,7 +3912,7 @@
                     align: 'right',
                     isQuarter: true
                 })),
-                { key: 'gniPerCapita', label: '1인당 GNI', sub: `${gniYear || annualYear} USD`, align: 'right' },
+                { key: 'gniPerCapita', label: '1인당 GNI', sub: isKrw ? `${gniYear || annualYear} 만원` : `${gniYear || annualYear} USD`, align: 'right' },
                 { key: 'debtToGdp', label: '부채 비율', sub: 'GDP 대비', align: 'right' }
             ];
 
@@ -3938,10 +4017,10 @@
                                 <span class="${nameWeight}">${c.name}</span>${bricsBadge}
                             </div>
                         </td>
-                        <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${c.name} ${c.gdpYear}년 명목 GDP: $${c.gdpBillions != null ? c.gdpBillions.toLocaleString('en-US') : '-'}B">${formatCountryGdp(c.gdpBillions)}</td>
+                        <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${formatCountryGdpTitle(c)}">${formatCountryGdp(c.gdpBillions)}</td>
                         <td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(c.annualGrowth, `${c.name} ${c.annualYear}년 연간 실질 성장률`)}</td>
                         ${quarterCells}
-                        <td class="px-2 sm:px-2.5 py-2 font-mono text-gray-700" title="${c.name} ${c.gniYear}년 1인당 GNI (World Bank Atlas)">${formatGniPerCapita(c.gniPerCapita)}</td>
+                        <td class="px-2 sm:px-2.5 py-2 font-mono text-gray-700" title="${formatGniPerCapitaTitle(c)}">${formatGniPerCapita(c.gniPerCapita)}</td>
                         <td class="px-2 sm:px-2.5 py-2 font-mono ${c.debtToGdp >= 100 ? 'font-semibold text-gray-900' : 'text-gray-700'}" title="${c.name} ${c.debtYear}년 일반정부 총부채 / GDP">${formatDebtRatio(c.debtToGdp)}</td>
                     </tr>
                 `;
