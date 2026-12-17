@@ -125,6 +125,11 @@
                             <span id="cmPeriodBadge" class="text-[10px] sm:text-[11px] text-gray-500">불러오는 중...</span>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
+                            <!-- 분기 성장률 기준 토글 (전기비 QoQ / 전년동기비 YoY) -->
+                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="분기 성장률 기준">
+                                <button type="button" data-cm-qmode="qoq" title="직전 분기 대비 성장률 (계절조정, 뉴스/내각부 발표 기준)" class="cm-qmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전기비 QoQ</button>
+                                <button type="button" data-cm-qmode="yoy" title="전년 같은 분기 대비 성장률 (연간 성장률과 동일 기준)" class="cm-qmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">전년비 YoY</button>
+                            </div>
                             <!-- 그룹 필터 탭 -->
                             <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="국가 그룹 필터">
                                 <button type="button" data-cm-filter="ALL" class="cm-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전체 <span class="text-[10px] opacity-80">43</span></button>
@@ -134,7 +139,7 @@
                             <!-- 국가명 빠른 검색 -->
                             <div class="relative flex-grow sm:flex-grow-0">
                                 <input type="text" id="cmSearchInput" placeholder="국가 검색..." autocomplete="off"
-                                       class="w-full sm:w-36 pl-2.5 pr-6 py-1 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 placeholder:text-gray-400">
+                                       class="w-full sm:w-32 pl-2.5 pr-6 py-1 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-blue-400 placeholder:text-gray-400">
                                 <button type="button" id="cmSearchClear" title="검색어 지우기" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs px-1 cursor-pointer">&times;</button>
                             </div>
                         </div>
@@ -3577,6 +3582,7 @@
         const cmState = {
             data: null,
             filter: 'ALL',       // 'ALL' | 'OECD' | 'BRICS'
+            qMode: 'qoq',        // 'qoq' (전기비) | 'yoy' (전년동기비)
             search: '',
             sortKey: 'gdpBillions',
             sortDir: 'desc',     // 'desc' | 'asc'
@@ -3615,12 +3621,20 @@
             return `$${billions.toFixed(1)}B`;
         }
 
-        function formatGrowthHtml(val, tooltipPrefix = '') {
+        function formatGrowthHtml(val, tooltipPrefix = '', includeSaar = false) {
             if (val == null || isNaN(val)) {
                 return '<span class="text-gray-300 font-mono">-</span>';
             }
             const num = Number(val);
-            const titleAttr = tooltipPrefix ? ` title="${tooltipPrefix}: ${num > 0 ? '+' : ''}${num.toFixed(2)}%"` : '';
+            let titleText = '';
+            if (tooltipPrefix) {
+                titleText = `${tooltipPrefix}: ${num > 0 ? '+' : ''}${num.toFixed(2)}%`;
+                if (includeSaar) {
+                    const saar = (Math.pow(1 + num / 100, 4) - 1) * 100;
+                    titleText += ` (연율 환산 약 ${saar > 0 ? '+' : ''}${saar.toFixed(1)}%)`;
+                }
+            }
+            const titleAttr = titleText ? ` title="${titleText}"` : '';
             if (Math.abs(num) < 0.05) {
                 return `<span class="text-gray-500 font-medium font-mono"${titleAttr}>- 0.0%</span>`;
             }
@@ -3635,9 +3649,19 @@
             return m ? `${m[1].slice(2)}Q${m[2]}` : qStr;
         }
 
-        function formatQuarterTitle(qStr) {
+        function formatQuarterTitle(qStr, mode = 'qoq') {
             const m = String(qStr || '').match(/^(\d{4})-Q([1-4])$/);
-            return m ? `${m[1]}년 ${m[2]}분기 실질 GDP 성장률 (전년동기대비 YoY)` : qStr;
+            const modeLabel = mode === 'qoq' ? '전기대비 QoQ, 계절조정' : '전년동기대비 YoY';
+            return m ? `${m[1]}년 ${m[2]}분기 실질 GDP 성장률 (${modeLabel})` : qStr;
+        }
+
+        function updateCmPeriodBadge() {
+            const periodBadge = document.getElementById('cmPeriodBadge');
+            if (!periodBadge || !cmState.data) return;
+            const loaded = cmState.data;
+            const modeLabel = loaded.sourceMode === 'live' ? '실시간 공식 API' : (loaded.sourceMode === 'hybrid' ? '공식 API + 보완' : '최신 스냅샷');
+            const qLabel = cmState.qMode === 'qoq' ? '분기 전기비(QoQ)' : '분기 전년동기비(YoY)';
+            periodBadge.textContent = `${loaded.annualYear}년 기준 · ${qLabel} · ${modeLabel}`;
         }
 
         function formatGniPerCapita(val) {
@@ -3651,10 +3675,25 @@
         }
 
         function initCountryMacroTable() {
+            const qModeBtns = document.querySelectorAll('.cm-qmode-btn');
             const filterBtns = document.querySelectorAll('.cm-filter-btn');
             const searchInput = document.getElementById('cmSearchInput');
             const searchClear = document.getElementById('cmSearchClear');
             const toggleBtn = document.getElementById('cmToggleExpandBtn');
+
+            qModeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    cmState.qMode = btn.dataset.cmQmode === 'yoy' ? 'yoy' : 'qoq';
+                    qModeBtns.forEach(b => {
+                        const active = b === btn;
+                        b.className = active
+                            ? 'cm-qmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer'
+                            : 'cm-qmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer';
+                    });
+                    updateCmPeriodBadge();
+                    renderCountryMacroTable();
+                });
+            });
 
             filterBtns.forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -3701,7 +3740,7 @@
         async function fetchCountryMacroTable() {
             const periodBadge = document.getElementById('cmPeriodBadge');
             const tbody = document.getElementById('cmTableBody');
-            const endpoints = ['/api/country-macro', 'https://earnings.bad-none.workers.dev/api/country-macro'];
+            const endpoints = ['/api/country-macro?v=2', 'https://earnings.bad-none.workers.dev/api/country-macro?v=2'];
 
             let loaded = null;
             for (const url of endpoints) {
@@ -3732,11 +3771,7 @@
             }
 
             cmState.data = loaded;
-
-            if (periodBadge) {
-                const modeLabel = loaded.sourceMode === 'live' ? '실시간 공식 API' : (loaded.sourceMode === 'hybrid' ? '공식 API + 보완' : '최신 스냅샷');
-                periodBadge.textContent = `${loaded.annualYear}년 기준 · 분기 YoY · ${modeLabel}`;
-            }
+            updateCmPeriodBadge();
 
             const sourceInfo = document.getElementById('cmSourceInfo');
             if (sourceInfo && loaded.sources) {
@@ -3746,11 +3781,19 @@
             renderCountryMacroTable();
         }
 
+        function getCmQuarterMap(country) {
+            if (cmState.qMode === 'qoq' && country.quartersQoq) {
+                return country.quartersQoq;
+            }
+            return country.quarters || {};
+        }
+
         function getCmSortValue(country, key) {
             if (key === 'name') return country.name || '';
             if (key.startsWith('q:')) {
                 const qKey = key.slice(2);
-                const v = country.quarters ? country.quarters[qKey] : null;
+                const qMap = getCmQuarterMap(country);
+                const v = qMap ? qMap[qKey] : null;
                 return v == null ? null : Number(v);
             }
             const v = country[key];
@@ -3776,6 +3819,8 @@
             if (!cmState.data || !thead || !tbody) return;
 
             const { countries, quarters, annualYear, gniYear } = cmState.data;
+            const isQoq = cmState.qMode === 'qoq';
+            const qSubLabel = isQoq ? '분기 QoQ' : '분기 YoY';
             const columns = [
                 { key: 'name', label: '국가', sub: '', align: 'left', sticky: true },
                 { key: 'gdpBillions', label: 'GDP', sub: `${annualYear} 명목`, align: 'right' },
@@ -3783,8 +3828,8 @@
                 ...quarters.map(q => ({
                     key: `q:${q}`,
                     label: formatQuarterShort(q),
-                    sub: '분기 YoY',
-                    title: formatQuarterTitle(q),
+                    sub: qSubLabel,
+                    title: formatQuarterTitle(q, cmState.qMode),
                     align: 'right',
                     isQuarter: true
                 })),
@@ -3872,9 +3917,11 @@
                     ? '<span class="ml-1 inline-flex items-center px-1 py-0.2 rounded text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/90 leading-tight">BRICS</span>'
                     : '';
 
+                const qMap = getCmQuarterMap(c);
                 const quarterCells = quarters.map(q => {
-                    const val = c.quarters ? c.quarters[q] : null;
-                    return `<td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(val, `${c.name} ${formatQuarterShort(q)} YoY`)}</td>`;
+                    const val = qMap ? qMap[q] : null;
+                    const modeTag = isQoq ? '전기비(QoQ)' : '전년동기비(YoY)';
+                    return `<td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(val, `${c.name} ${formatQuarterShort(q)} ${modeTag}`, isQoq)}</td>`;
                 }).join('');
 
                 const iso2 = CM_ISO2_MAP[c.code];
