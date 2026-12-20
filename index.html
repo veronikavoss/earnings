@@ -130,10 +130,10 @@
                             <!-- 1행: 명목/실질 GDP(좌) + 전기비/전년비(바로 옆) + 그룹 필터(우) -->
                             <div class="flex flex-wrap items-center justify-between gap-1.5">
                                 <div class="flex flex-wrap items-center gap-1.5">
-                                    <!-- GDP 기준 토글 (명목 GDP / 실질 GDP) -->
+                                    <!-- GDP 기준 토글 (실질 GDP / 명목 GDP) -->
                                     <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="GDP 기준">
-                                        <button type="button" data-cm-gdpmode="nominal" title="경상가격 기준 명목 GDP (IMF WEO)" class="cm-gdpmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer whitespace-nowrap">명목 GDP</button>
-                                        <button type="button" data-cm-gdpmode="real" title="물가 변동을 제거한 실질 GDP (World Bank, 2015년 불변가격 USD)" class="cm-gdpmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap">실질 GDP</button>
+                                        <button type="button" data-cm-gdpmode="real" title="물가 변동을 제거한 실질 GDP 및 실질 성장률 (국제 비교 표준)" class="cm-gdpmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer whitespace-nowrap">실질 GDP</button>
+                                        <button type="button" data-cm-gdpmode="nominal" title="경상가격 기준 명목 GDP 및 자국통화 명목 성장률" class="cm-gdpmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap">명목 GDP</button>
                                     </div>
                                     <!-- 분기 성장률 기준 토글 (전기비 QoQ / 전년동기비 YoY) -->
                                     <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="분기 성장률 기준">
@@ -3606,7 +3606,7 @@
         const cmState = {
             data: null,
             filter: 'ALL',       // 'ALL' | 'OECD' | 'BRICS'
-            gdpMode: 'nominal',  // 'nominal' (명목) | 'real' (실질, 2015 불변가격)
+            gdpMode: 'real',     // 'real' (실질) | 'nominal' (명목)
             qMode: 'qoq',        // 'qoq' (전기비) | 'yoy' (전년동기비)
             currency: 'USD',     // 'USD' | 'KRW'
             search: '',
@@ -3621,6 +3621,13 @@
                 return country.realGdpBillions;
             }
             return country.gdpBillions;
+        }
+
+        function getCmAnnualGrowth(country) {
+            if (cmState.gdpMode === 'nominal') {
+                return country.nominalAnnualGrowth ?? null;
+            }
+            return country.annualGrowth ?? null;
         }
 
         function getCmUsdKrwRate() {
@@ -3716,10 +3723,11 @@
             return m ? `${m[1].slice(2)}Q${m[2]}` : qStr;
         }
 
-        function formatQuarterTitle(qStr, mode = 'qoq') {
+        function formatQuarterTitle(qStr, mode = 'qoq', gdpMode = 'real') {
             const m = String(qStr || '').match(/^(\d{4})-Q([1-4])$/);
+            const gdpLabel = gdpMode === 'nominal' ? '명목 GDP (자국통화 경상가격)' : '실질 GDP';
             const modeLabel = mode === 'qoq' ? '전기대비 QoQ, 계절조정' : '전년동기대비 YoY';
-            return m ? `${m[1]}년 ${m[2]}분기 실질 GDP 성장률 (${modeLabel})` : qStr;
+            return m ? `${m[1]}년 ${m[2]}분기 ${gdpLabel} 성장률 (${modeLabel})` : qStr;
         }
 
         function updateCmPeriodBadge() {
@@ -3870,7 +3878,7 @@
         async function fetchCountryMacroTable() {
             const periodBadge = document.getElementById('cmPeriodBadge');
             const tbody = document.getElementById('cmTableBody');
-            const endpoints = ['/api/country-macro?v=3', 'https://earnings.bad-none.workers.dev/api/country-macro?v=3'];
+            const endpoints = ['/api/country-macro?v=4', 'https://earnings.bad-none.workers.dev/api/country-macro?v=4'];
 
             let loaded = null;
             for (const url of endpoints) {
@@ -3906,7 +3914,12 @@
         }
 
         function getCmQuarterMap(country) {
-            if (cmState.qMode === 'qoq' && country.quartersQoq) {
+            const isNom = cmState.gdpMode === 'nominal';
+            const isQoq = cmState.qMode === 'qoq';
+            if (isNom) {
+                return isQoq ? (country.quartersNominalQoq || {}) : (country.quartersNominalYoy || {});
+            }
+            if (isQoq && country.quartersQoq) {
                 return country.quartersQoq;
             }
             return country.quarters || {};
@@ -3916,6 +3929,10 @@
             if (key === 'name') return country.name || '';
             if (key === 'gdpBillions') {
                 const v = getCmGdpBillions(country);
+                return v == null ? null : Number(v);
+            }
+            if (key === 'annualGrowth') {
+                const v = getCmAnnualGrowth(country);
                 return v == null ? null : Number(v);
             }
             if (key.startsWith('q:')) {
@@ -3950,7 +3967,8 @@
             const isQoq = cmState.qMode === 'qoq';
             const isKrw = cmState.currency === 'KRW';
             const isReal = cmState.gdpMode === 'real';
-            const qSubLabel = isQoq ? '분기 QoQ' : '분기 YoY';
+            const modeWord = isReal ? '실질' : '명목';
+            const qSubLabel = `${modeWord} ${isQoq ? 'QoQ' : 'YoY'}`;
             const gdpYr = isReal ? (realGdpYear || annualYear) : annualYear;
             const gdpSubLabel = isReal
                 ? (isKrw ? `${gdpYr} 실질·조원` : `${gdpYr} 실질`)
@@ -3958,12 +3976,12 @@
             const columns = [
                 { key: 'name', label: '국가', sub: '', align: 'left', sticky: true },
                 { key: 'gdpBillions', label: 'GDP', sub: gdpSubLabel, align: 'right' },
-                { key: 'annualGrowth', label: '연간 성장률', sub: `${annualYear} 실질`, align: 'right' },
+                { key: 'annualGrowth', label: '연간 성장률', sub: `${annualYear} ${modeWord}`, align: 'right' },
                 ...quarters.map(q => ({
                     key: `q:${q}`,
                     label: formatQuarterShort(q),
                     sub: qSubLabel,
-                    title: formatQuarterTitle(q, cmState.qMode),
+                    title: formatQuarterTitle(q, cmState.qMode, cmState.gdpMode),
                     align: 'right',
                     isQuarter: true
                 })),
@@ -4054,7 +4072,7 @@
                 const qMap = getCmQuarterMap(c);
                 const quarterCells = quarters.map(q => {
                     const val = qMap ? qMap[q] : null;
-                    const modeTag = isQoq ? '전기비(QoQ)' : '전년동기비(YoY)';
+                    const modeTag = `${modeWord} ${isQoq ? '전기비(QoQ)' : '전년동기비(YoY)'}`;
                     return `<td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(val, `${c.name} ${formatQuarterShort(q)} ${modeTag}`, isQoq)}</td>`;
                 }).join('');
 
@@ -4073,7 +4091,7 @@
                             </div>
                         </td>
                         <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${formatCountryGdpTitle(c)}">${formatCountryGdp(getCmGdpBillions(c))}</td>
-                        <td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(c.annualGrowth, `${c.name} ${c.annualYear}년 연간 실질 성장률`)}</td>
+                        <td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(getCmAnnualGrowth(c), `${c.name} ${c.annualYear}년 연간 ${modeWord} 성장률`)}</td>
                         ${quarterCells}
                         <td class="px-2 sm:px-2.5 py-2 font-mono text-gray-700" title="${formatGniPerCapitaTitle(c)}">${formatGniPerCapita(c.gniPerCapita)}</td>
                         <td class="px-2 sm:px-2.5 py-2 font-mono ${c.debtToGdp >= 100 ? 'font-semibold text-gray-900' : 'text-gray-700'}" title="${c.name} ${c.debtYear}년 일반정부 총부채 / GDP">${formatDebtRatio(c.debtToGdp)}</td>

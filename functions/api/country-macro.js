@@ -54,6 +54,9 @@ const COUNTRY_MACRO_FALLBACK = [
 
 const COUNTRY_CODES_SET = new Set(COUNTRY_MACRO_FALLBACK.map(r => r[0]));
 const REAL_GDP_FALLBACK = {"USA":23222.8,"CHN":19401.3,"DEU":3685.9,"JPN":4764.3,"GBR":3364.7,"IND":3694.0,"FRA":2743.2,"RUS":1637.3,"ITA":2045.3,"CAN":1891.7,"BRA":2074.5,"ESP":1469.0,"KOR":1936.6,"AUS":1694.7,"MEX":1353.3,"TUR":1364.0,"NLD":937.2,"CHE":848.6,"POL":681.6,"BEL":539.1,"IRL":572.7,"SWE":583.0,"ISR":431.2,"AUT":424.4,"NOR":470.3,"DNK":373.9,"COL":372.7,"ZAF":369.9,"CZE":228.8,"CHL":296.0,"PRT":246.9,"FIN":253.8,"GRC":228.3,"NZL":220.1,"HUN":159.0,"SVK":108.1,"CRI":80.7,"LUX":71.0,"LTU":57.1,"SVN":56.2,"LVA":31.2,"EST":27.7,"ISL":23.1};
+// code: [annualNominalGrowth, [nomYoy0..3], [nomQoq0..3]]
+const NOMINAL_GROWTH_FALLBACK = {"USA":[5,[6.02,6.31,5.75,5.12],[1.51,2.06,1.41,0.9]],"CHN":[4,[6,5.89,4.94,3.85],[null,null,null,null]],"DEU":[3.3,[4.41,3.84,3.4,3.52],[1.26,1.12,0.91,1.06]],"JPN":[4.7,[3.65,3.69,4.39,4.35],[0.26,1.27,0.83,1.24]],"GBR":[5.1,[4.29,3.77,4,4.02],[1.4,0.8,1.45,0.57]],"IND":[8.6,[11.6,10.46,9.44,8.63],[3.05,2.85,2.63,2.59]],"FRA":[2,[1.82,1.93,1.61,2.14],[0.68,0.53,0.06,0.53]],"RUS":[5.9,[null,null,null,null],[null,null,null,null]],"ITA":[2.5,[3.35,2.85,3.16,2.95],[1.11,0.41,0.74,1.05]],"CAN":[4.3,[6.37,7.54,3.25,3.29],[0.39,3.56,1.46,0.85]],"BRA":[8.1,[6.07,7.16,7.36,8.04],[0.82,1.4,2.37,1.36]],"ESP":[5.8,[5.87,5.51,5.98,6.44],[1.69,0.73,0.55,2.79]],"KOR":[4.2,[29.43,26.18,17.18,6.54],[3.88,9.16,10.51,3.28]],"AUS":[3.7,[5.33,4.8,5.29,6.19],[2.14,0.75,0.36,1.99]],"MEX":[5.2,[6.76,6.19,3.54,4.4],[null,3.21,1.28,1.23]],"TUR":[41.3,[33,36.24,36.66,40.76],[6.33,10.58,5.51,7.21]],"NLD":[5.2,[5.48,5.14,4.26,4.83],[1.42,1.83,0.84,1.29]],"CHE":[1.6,[2.62,1.95,0.33,0.79],[0.04,1.63,0.82,0.12]],"POL":[6.6,[6.25,6.19,6.76,6.39],[1.63,1.51,1.11,1.87]],"BEL":[3.6,[4.33,3.87,3.59,3.75],[1.4,1.12,1.1,0.65]],"IRL":[13.5,[9.75,1.41,-12.75,-1.53],[4.71,11.45,-5.57,-0.41]],"SWE":[2.8,[4.82,4.55,3.73,4.32],[1.18,1.81,0.23,1.52]],"ISR":[5.1,[9.65,8.78,4.88,6.7],[3.37,4.25,0.1,1.65]],"AUT":[3.8,[2.85,2.85,2.76,3.85],[0.98,0.76,0.34,0.75]],"NOR":[2.5,[null,8.11,0.37,-1.53],[null,3.93,5.47,-1.57]],"DNK":[4.6,[3.67,4.01,2.21,1.51],[1.37,1.88,-0.18,0.56]],"COL":[8.2,[6.14,10.43,6.38,5.03],[0.35,3.42,2.53,-0.25]],"ZAF":[3.9,[4.36,5.56,8.76,5.83],[0.91,-1.25,2.63,2.04]],"CZE":[6.2,[4.52,4.42,5,6.8],[1.44,1.24,0.01,1.76]],"CHL":[9.4,[5.26,7.7,10.4,9.67],[-0.49,0.38,3.53,1.78]],"PRT":[5.9,[6.28,6.23,6.57,6.02],[2.02,1.26,1.49,1.38]],"FIN":[1.7,[3.14,3.97,3.42,2.21],[0.15,0.5,1.56,0.9]],"GRC":[4.9,[6.77,6.3,4.73,4.74],[1.6,2.24,1.45,1.32]],"NZL":[4.1,[4.4,4.1,3.71,4.12],[1.32,0.38,0.96,1.68]],"HUN":[6.8,[3.46,3.81,8.08,5.6],[1.13,-0.78,2.65,0.44]],"SVK":[5,[4.98,5.19,6.7,5.75],[1.17,0.84,1.52,1.36]],"CRI":[4,[1.04,1.99,2.62,3.39],[0.38,0.11,0.12,0.43]],"LUX":[3.9,[8.03,9.23,5.12,6.38],[2.76,2.59,0.49,1.98]],"LTU":[6.7,[9.65,9.55,7.31,6.76],[1.82,3.66,2.08,1.77]],"SVN":[4.6,[7.33,8.28,6.46,6.69],[1.04,3.18,0.65,2.29]],"LVA":[5.8,[5.54,8.04,5.8,9.08],[-0.85,4.4,-1.33,3.34]],"EST":[4.4,[7.18,5.6,6.1,4.78],[1.67,1.66,2.2,1.47]],"ISL":[8.2,[3,4.84,10.11,5.31],[-2.41,-1.64,7.86,-0.52]]};
+const ALL_CODE_LIST = COUNTRY_MACRO_FALLBACK.map(r => r[0]).join('+');
 const OECD_CODE_LIST = COUNTRY_MACRO_FALLBACK.filter(r => r[3] === 'OECD').map(r => r[0]).join('+');
 const BRICS_CODE_LIST = COUNTRY_MACRO_FALLBACK.filter(r => r[3] === 'BRICS').map(r => r[0]).join('+');
 
@@ -103,6 +106,44 @@ function parseOecdDualXml(xml) {
     return result;
 }
 
+function parseOecdNominalLevelsXml(xml) {
+    const map = {};
+    const seriesRegex = /<generic:Series>([\s\S]*?)<\/generic:Series>/g;
+    let sm;
+    while ((sm = seriesRegex.exec(xml)) !== null) {
+        const block = sm[1];
+        const areaMatch = block.match(/id="REF_AREA"\s+value="([A-Z0-9_]+)"/);
+        const adjMatch = block.match(/id="ADJUSTMENT"\s+value="([A-Z0-9_]+)"/);
+        if (!areaMatch) continue;
+        const area = areaMatch[1];
+        if (!COUNTRY_CODES_SET.has(area)) continue;
+        const adj = adjMatch ? adjMatch[1] : '';
+        if (!map[area]) map[area] = {};
+        if (!map[area][adj]) map[area][adj] = {};
+        const obsRegex = /<generic:Obs>([\s\S]*?)<\/generic:Obs>/g;
+        let om;
+        while ((om = obsRegex.exec(block)) !== null) {
+            const periodM = om[1].match(/id="TIME_PERIOD"\s+value="(\d{4}-Q[1-4])"/);
+            const valM = om[1].match(/<generic:ObsValue\s+value="(-?\d+(?:\.\d+)?)"/);
+            if (periodM && valM) {
+                const v = parseFloat(valM[1]);
+                if (!isNaN(v)) map[area][adj][periodM[1]] = v;
+            }
+        }
+    }
+    return map;
+}
+
+function getPrevQuarterKey(q) {
+    const [y, qn] = q.split('-Q').map(Number);
+    return qn === 1 ? `${y - 1}-Q4` : `${y}-Q${qn - 1}`;
+}
+
+function getPrevYearQuarterKey(q) {
+    const [y, qn] = q.split('-Q').map(Number);
+    return `${y - 1}-Q${qn}`;
+}
+
 export async function fetchCountryMacroData() {
     if (memoryCache.data && Date.now() < memoryCache.expiresAt) {
         return memoryCache.data;
@@ -113,12 +154,13 @@ export async function fetchCountryMacroData() {
     const targetAnnualYear = nowYear - 1;
     const startQuarterPeriod = `${nowYear - 2}-Q1`;
 
-    const [imfGdpRes, imfGrowthRes, imfDebtRes, wbGniRes, wbRealGdpRes, oecdQnaRes] = await Promise.allSettled([
+    const [imfGdpRes, imfGrowthRes, imfDebtRes, wbGniRes, wbRealGdpRes, wbNomLcuRes, oecdQnaRes] = await Promise.allSettled([
         fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDPD', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
         fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
         fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
         fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
         fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
         fetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q..${OECD_CODE_LIST}...B1GQ......G1+GY.?startPeriod=${startQuarterPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null)
     ]);
 
@@ -133,6 +175,19 @@ export async function fetchCountryMacroData() {
         if (g20Res.ok) g20Xml = await g20Res.text();
     } catch (_) {
         g20Xml = null;
+    }
+
+    let nomQnaXml = null;
+    try {
+        await new Promise(r => setTimeout(r, 350));
+        const nomRes = await fetchWithTimeout(
+            `https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA,/Q.Y+N.${ALL_CODE_LIST}.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102?startPeriod=${nowYear - 2}-Q3`,
+            { headers: ua },
+            9000
+        );
+        if (nomRes.ok) nomQnaXml = await nomRes.text();
+    } catch (_) {
+        nomQnaXml = null;
     }
 
     const imfGdp = imfGdpRes.status === 'fulfilled' ? imfGdpRes.value?.values?.NGDPD : null;
@@ -163,8 +218,33 @@ export async function fetchCountryMacroData() {
         }
     }
 
+    const wbNomLcuByYear = {};
+    if (wbNomLcuRes.status === 'fulfilled' && Array.isArray(wbNomLcuRes.value?.value)) {
+        for (const r of wbNomLcuRes.value.value) {
+            const c = r.REF_AREA;
+            const y = Number(r.TIME_PERIOD);
+            const v = Number(r.OBS_VALUE);
+            if (COUNTRY_CODES_SET.has(c) && !isNaN(v) && v > 0) {
+                if (!wbNomLcuByYear[c]) wbNomLcuByYear[c] = {};
+                wbNomLcuByYear[c][y] = v;
+            }
+        }
+    }
+    const wbNomAnnualGrowthMap = {};
+    for (const c of COUNTRY_CODES_SET) {
+        const m = wbNomLcuByYear[c];
+        if (!m) continue;
+        for (const y of [targetAnnualYear, targetAnnualYear - 1]) {
+            if (m[y] > 0 && m[y - 1] > 0) {
+                wbNomAnnualGrowthMap[c] = { year: y, value: Number((((m[y] / m[y - 1]) - 1) * 100).toFixed(1)) };
+                break;
+            }
+        }
+    }
+
     const parsedOecd = (oecdQnaRes.status === 'fulfilled' && typeof oecdQnaRes.value === 'string') ? parseOecdDualXml(oecdQnaRes.value) : { GY: {}, G1: {} };
     const parsedG20 = typeof g20Xml === 'string' ? parseOecdDualXml(g20Xml) : { GY: {}, G1: {} };
+    const nomLevelsLive = typeof nomQnaXml === 'string' ? parseOecdNominalLevelsXml(nomQnaXml) : {};
     const qYoyLive = { ...parsedG20.GY, ...parsedOecd.GY };
     const qQoqLive = { ...parsedG20.G1, ...parsedOecd.G1 };
 
@@ -226,13 +306,39 @@ export async function fetchCountryMacroData() {
             if (realGdpPicked?.year) detectedRealGdpYear = realGdpPicked.year;
         }
 
+        const fbNom = NOMINAL_GROWTH_FALLBACK[code] || [null, [], []];
+        const fbNomYoyMap = {};
+        const fbNomQoqMap = {};
+        FALLBACK_QUARTERS.forEach((q, idx) => {
+            fbNomYoyMap[q] = fbNom[1]?.[idx] ?? null;
+            fbNomQoqMap[q] = fbNom[2]?.[idx] ?? null;
+        });
+
+        const nomAnnualPicked = wbNomAnnualGrowthMap[code] || null;
+        const ySeries = nomLevelsLive[code]?.Y || {};
+        const nSeries = nomLevelsLive[code]?.N || {};
+
         const qYoyMap = {};
         const qQoqMap = {};
+        const qNomYoyMap = {};
+        const qNomQoqMap = {};
         for (const q of quarters) {
             const liveYoy = qYoyLive[code]?.[q];
             qYoyMap[q] = liveYoy != null ? liveYoy : (fbYoyMap[q] !== undefined ? fbYoyMap[q] : null);
             const liveQoq = qQoqLive[code]?.[q];
             qQoqMap[q] = liveQoq != null ? liveQoq : (fbQoqMap[q] !== undefined ? fbQoqMap[q] : null);
+
+            const prevQ = getPrevQuarterKey(q);
+            const prevYQ = getPrevYearQuarterKey(q);
+            const liveNomQoq = (ySeries[q] > 0 && ySeries[prevQ] > 0)
+                ? Number((((ySeries[q] / ySeries[prevQ]) - 1) * 100).toFixed(2))
+                : null;
+            const yoySrc = (ySeries[q] > 0 && ySeries[prevYQ] > 0) ? ySeries : nSeries;
+            const liveNomYoy = (yoySrc[q] > 0 && yoySrc[prevYQ] > 0)
+                ? Number((((yoySrc[q] / yoySrc[prevYQ]) - 1) * 100).toFixed(2))
+                : null;
+            qNomQoqMap[q] = liveNomQoq != null ? liveNomQoq : (fbNomQoqMap[q] !== undefined ? fbNomQoqMap[q] : null);
+            qNomYoyMap[q] = liveNomYoy != null ? liveNomYoy : (fbNomYoyMap[q] !== undefined ? fbNomYoyMap[q] : null);
         }
 
         return {
@@ -245,9 +351,12 @@ export async function fetchCountryMacroData() {
             realGdpBillions: realGdpPicked ? realGdpPicked.value : (REAL_GDP_FALLBACK[code] ?? null),
             realGdpYear: realGdpPicked ? realGdpPicked.year : FALLBACK_ANNUAL_YEAR,
             annualGrowth: growthPicked ? Number(growthPicked.value.toFixed(1)) : fbGrowth,
+            nominalAnnualGrowth: nomAnnualPicked ? nomAnnualPicked.value : fbNom[0],
             annualYear: growthPicked ? growthPicked.year : FALLBACK_ANNUAL_YEAR,
             quarters: qYoyMap,
             quartersQoq: qQoqMap,
+            quartersNominalYoy: qNomYoyMap,
+            quartersNominalQoq: qNomQoqMap,
             gniPerCapita: gniPicked ? gniPicked.value : fbGni,
             gniYear: gniPicked ? gniPicked.year : FALLBACK_ANNUAL_YEAR,
             debtToGdp: debtPicked ? Number(debtPicked.value.toFixed(1)) : fbDebt,
