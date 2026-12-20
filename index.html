@@ -90,8 +90,19 @@
 <body class="bg-gray-100 min-h-screen font-sans py-4 sm:py-6 px-2 sm:px-6 lg:px-8">
     <div class="bg-white px-2.5 py-4 sm:p-6 md:p-12 rounded-lg shadow-xl w-full max-w-5xl mx-auto my-2 sm:my-4 relative">
         <!-- 상단 헤더 -->
-        <div class="text-center mb-4 md:mb-6">
-            <h1 class="text-2xl md:text-3xl font-bold text-gray-800">기업 실적 검색기</h1>
+        <div class="relative flex items-center justify-center mb-4 md:mb-6">
+            <!-- 독립 홈 버튼 (헤더 제일 왼쪽) -->
+            <button type="button" id="homeButton" onclick="goHome()" title="홈 화면으로 돌아가기" aria-label="홈 화면으로 돌아가기"
+                    class="absolute left-0 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-lg bg-gray-50 hover:bg-blue-50 text-gray-500 hover:text-blue-600 border border-gray-200 hover:border-blue-300 shadow-xs transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 active:scale-95">
+                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5M5.25 9.75V19.5A1.5 1.5 0 006.75 21h3.75v-5.25a1.5 1.5 0 011.5-1.5h0a1.5 1.5 0 011.5 1.5V21h3.75a1.5 1.5 0 001.5-1.5V9.75"/>
+                </svg>
+            </button>
+            <!-- 독립 제목 버튼 (정중앙) -->
+            <h1 class="text-2xl md:text-3xl font-bold text-gray-800">
+                <button type="button" id="titleHomeButton" onclick="goHome()" title="홈 화면으로 돌아가기"
+                        class="hover:text-blue-600 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-lg px-2 py-0.5">기업 실적 검색기</button>
+            </h1>
         </div>
         <p class="text-center text-gray-600 mb-6 md:mb-8 text-sm md:text-base">미국 상장 기업의 티커(Ticker)를 입력하세요 (예: AAPL, MSFT, IBM)</p>
         
@@ -2955,6 +2966,8 @@
             } catch (e) { return await getKeximRateRecursive(attempt + 1); }
         }
 
+        let searchRequestSeq = 0;
+
         async function searchFilings(forceRefresh = false) {
             const ticker = tickerInput.value.trim().toUpperCase();
             if (!ticker) {
@@ -2962,6 +2975,7 @@
                 return;
             }
 
+            const reqId = ++searchRequestSeq;
             closeMacroPopover();
             setMacroViewMode(true);
             showLoader(true);
@@ -2972,6 +2986,7 @@
             try {
                 // 1. 초고속 SEC EDGAR 엔진 실시간 호출 (무제한 공식 데이터)
                 const secResult = await fetchSecEdgarData(ticker);
+                if (reqId !== searchRequestSeq) return;
                 if (!secResult || !secResult.ok || !secResult.income || !secResult.balance) {
                     if (secResult && secResult.error) {
                         throw new Error(secResult.error);
@@ -2987,6 +3002,7 @@
                     getExchangeRate(),
                     fetchYahooQuote(ticker)
                 ]);
+                if (reqId !== searchRequestSeq) return;
 
                 usdToKrwRate = exchangeRateData.rate;
                 document.querySelector('input[name="currency"][value="krw"]').disabled = false;
@@ -3015,6 +3031,7 @@
                 displayResults(ticker, fetchedData);
                 updateExchangeRateInfo(fetchedData.exchangeSource);
             } catch (error) {
+                if (reqId !== searchRequestSeq) return;
                 let msg = error.message;
                 let showBtn = true;
                 if (msg === 'SEC_CONNECTION_ERROR' || msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
@@ -3045,7 +3062,7 @@
                 }
                 showError(msg, showBtn);
             } finally {
-                showLoader(false);
+                if (reqId === searchRequestSeq) showLoader(false);
             }
         }
 
@@ -3574,11 +3591,21 @@
             calcResult.textContent = '-';
         }
 
-        function resetApp() {
+        function goHome() {
+            searchRequestSeq++;
+            closeMacroPopover();
             showError(null);
             loader.classList.add('hidden');
             resetUI();
+            fetchedData = null;
             tickerInput.value = '';
+            if (autocompleteList) autocompleteList.classList.add('hidden');
+            setMacroViewMode(false);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function resetApp() {
+            goHome();
             tickerInput.focus();
         }
 
