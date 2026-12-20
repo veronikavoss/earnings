@@ -695,6 +695,7 @@ const CM_COUNTRY_FALLBACK = [
     ["ISL", "아이슬란드", "🇮🇸", "OECD", 38.5, 1.1, [-3.25, 1.08, 3.76, 2.05], [-3.53, -3.01, 5.33, -1.82], 89220, 56.7]
 ];
 const CM_CODES_SET = new Set(CM_COUNTRY_FALLBACK.map(r => r[0]));
+const CM_REAL_GDP_FALLBACK = {"USA":23222.8,"CHN":19401.3,"DEU":3685.9,"JPN":4764.3,"GBR":3364.7,"IND":3694.0,"FRA":2743.2,"RUS":1637.3,"ITA":2045.3,"CAN":1891.7,"BRA":2074.5,"ESP":1469.0,"KOR":1936.6,"AUS":1694.7,"MEX":1353.3,"TUR":1364.0,"NLD":937.2,"CHE":848.6,"POL":681.6,"BEL":539.1,"IRL":572.7,"SWE":583.0,"ISR":431.2,"AUT":424.4,"NOR":470.3,"DNK":373.9,"COL":372.7,"ZAF":369.9,"CZE":228.8,"CHL":296.0,"PRT":246.9,"FIN":253.8,"GRC":228.3,"NZL":220.1,"HUN":159.0,"SVK":108.1,"CRI":80.7,"LUX":71.0,"LTU":57.1,"SVN":56.2,"LVA":31.2,"EST":27.7,"ISL":23.1};
 const CM_OECD_LIST = CM_COUNTRY_FALLBACK.filter(r => r[3] === 'OECD').map(r => r[0]).join('+');
 const CM_BRICS_LIST = CM_COUNTRY_FALLBACK.filter(r => r[3] === 'BRICS').map(r => r[0]).join('+');
 let cmMemoryCache = { data: null, expiresAt: 0 };
@@ -750,11 +751,12 @@ async function fetchCountryMacroData() {
     const targetAnnualYear = nowYear - 1;
     const startQuarterPeriod = `${nowYear - 2}-Q1`;
 
-    const [imfGdpRes, imfGrowthRes, imfDebtRes, wbGniRes, oecdQnaRes] = await Promise.allSettled([
+    const [imfGdpRes, imfGrowthRes, imfDebtRes, wbGniRes, wbRealGdpRes, oecdQnaRes] = await Promise.allSettled([
         cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDPD', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
         cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
         cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
         cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
         cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q..${CM_OECD_LIST}...B1GQ......G1+GY.?startPeriod=${startQuarterPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null)
     ]);
 
@@ -787,6 +789,18 @@ async function fetchCountryMacroData() {
         }
     }
 
+    const wbRealGdpMap = {};
+    if (wbRealGdpRes.status === 'fulfilled' && Array.isArray(wbRealGdpRes.value?.value)) {
+        for (const r of wbRealGdpRes.value.value) {
+            const c = r.REF_AREA;
+            const y = Number(r.TIME_PERIOD);
+            const v = Number(r.OBS_VALUE);
+            if (CM_CODES_SET.has(c) && !isNaN(v) && (!wbRealGdpMap[c] || y > wbRealGdpMap[c].year)) {
+                wbRealGdpMap[c] = { year: y, value: Number((v / 1e9).toFixed(1)) };
+            }
+        }
+    }
+
     const parsedOecd = (oecdQnaRes.status === 'fulfilled' && typeof oecdQnaRes.value === 'string') ? cmParseOecdDualXml(oecdQnaRes.value) : { GY: {}, G1: {} };
     const parsedG20 = typeof g20Xml === 'string' ? cmParseOecdDualXml(g20Xml) : { GY: {}, G1: {} };
     const qYoyLive = { ...parsedG20.GY, ...parsedOecd.GY };
@@ -806,6 +820,7 @@ async function fetchCountryMacroData() {
     const hasLiveGrowth = !!imfGrowth && Object.keys(imfGrowth).length > 30;
     const hasLiveDebt = !!imfDebt && Object.keys(imfDebt).length > 30;
     const hasLiveGni = Object.keys(wbGniMap).length >= 30;
+    const hasLiveRealGdp = Object.keys(wbRealGdpMap).length >= 30;
     const hasLiveOecdQ = Object.keys(parsedOecd.GY).length >= 20 && liveQuarters.length === 4;
     const hasLiveBricsQ = Object.keys(parsedG20.GY).length >= 2;
     const quarters = hasLiveOecdQ ? liveQuarters : CM_FALLBACK_QUARTERS;
@@ -821,6 +836,7 @@ async function fetchCountryMacroData() {
 
     let detectedAnnualYear = CM_FALLBACK_ANNUAL_YEAR;
     let detectedGniYear = CM_FALLBACK_ANNUAL_YEAR;
+    let detectedRealGdpYear = CM_FALLBACK_ANNUAL_YEAR;
 
     const countries = CM_COUNTRY_FALLBACK.map(fb => {
         const [code, name, flag, group, fbGdp, fbGrowth, fbYoyArr, fbQoqArr, fbGni, fbDebt] = fb;
@@ -835,10 +851,12 @@ async function fetchCountryMacroData() {
         const growthPicked = hasLiveGrowth ? pickImfYear(imfGrowth[code], targetAnnualYear) : null;
         const debtPicked = hasLiveDebt ? pickImfYear(imfDebt[code], targetAnnualYear) : null;
         const gniPicked = wbGniMap[code] || null;
+        const realGdpPicked = wbRealGdpMap[code] || null;
 
         if (code === 'USA') {
             if (gdpPicked?.year) detectedAnnualYear = gdpPicked.year;
             if (gniPicked?.year) detectedGniYear = gniPicked.year;
+            if (realGdpPicked?.year) detectedRealGdpYear = realGdpPicked.year;
         }
 
         const qYoyMap = {};
@@ -857,6 +875,8 @@ async function fetchCountryMacroData() {
             group,
             gdpBillions: gdpPicked ? Number(gdpPicked.value.toFixed(1)) : fbGdp,
             gdpYear: gdpPicked ? gdpPicked.year : CM_FALLBACK_ANNUAL_YEAR,
+            realGdpBillions: realGdpPicked ? realGdpPicked.value : (CM_REAL_GDP_FALLBACK[code] ?? null),
+            realGdpYear: realGdpPicked ? realGdpPicked.year : CM_FALLBACK_ANNUAL_YEAR,
             annualGrowth: growthPicked ? Number(growthPicked.value.toFixed(1)) : fbGrowth,
             annualYear: growthPicked ? growthPicked.year : CM_FALLBACK_ANNUAL_YEAR,
             quarters: qYoyMap,
@@ -870,8 +890,8 @@ async function fetchCountryMacroData() {
 
     countries.sort((a, b) => (b.gdpBillions || 0) - (a.gdpBillions || 0));
 
-    const liveCount = [hasLiveGdp, hasLiveGrowth, hasLiveDebt, hasLiveGni, hasLiveOecdQ, hasLiveBricsQ].filter(Boolean).length;
-    const sourceMode = liveCount === 6 ? 'live' : (liveCount > 0 ? 'hybrid' : 'snapshot');
+    const liveCount = [hasLiveGdp, hasLiveGrowth, hasLiveDebt, hasLiveGni, hasLiveRealGdp, hasLiveOecdQ, hasLiveBricsQ].filter(Boolean).length;
+    const sourceMode = liveCount === 7 ? 'live' : (liveCount > 0 ? 'hybrid' : 'snapshot');
 
     const payload = {
         ok: true,
@@ -879,9 +899,11 @@ async function fetchCountryMacroData() {
         sourceMode,
         annualYear: detectedAnnualYear,
         gniYear: detectedGniYear,
+        realGdpYear: detectedRealGdpYear,
         quarters,
         sources: {
             gdp: `IMF WEO (${detectedAnnualYear})`,
+            realGdp: `World Bank (${detectedRealGdpYear}, 2015 불변가격)`,
             annualGrowth: `IMF WEO (${detectedAnnualYear})`,
             quarterly: 'OECD QNA (QoQ · YoY)',
             gniPerCapita: `World Bank (${detectedGniYear})`,

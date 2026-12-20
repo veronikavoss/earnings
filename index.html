@@ -118,32 +118,41 @@
                 <!-- 주요국 경제 데이터 표 (OECD 38개국 + BRICS 5개국, 홈 화면 전용) -->
                 <div id="countryMacroCard" class="w-full bg-gray-50/90 border border-gray-200 rounded-lg shadow-sm overflow-hidden">
                     <!-- 상단 헤더 & 필터/검색 바 -->
-                    <div class="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-gray-200/90 bg-white/70 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <h2 class="text-sm sm:text-base font-bold text-gray-800 tracking-tight">주요국 경제 데이터</h2>
-                            <span id="cmSubtitleBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200/80">OECD 38 · BRICS 5</span>
+                    <div class="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-gray-200/90 bg-white/70 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+                        <div class="flex flex-col gap-0.5 min-w-0">
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <h2 class="text-sm sm:text-base font-bold text-gray-800 tracking-tight whitespace-nowrap">주요국 경제 데이터</h2>
+                                <span id="cmSubtitleBadge" class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200/80 whitespace-nowrap">OECD 38 · BRICS 5</span>
+                            </div>
                             <span id="cmPeriodBadge" class="text-[10px] sm:text-[11px] text-gray-500">불러오는 중...</span>
                         </div>
                         <div class="flex flex-col gap-1.5 shrink-0">
-                            <!-- 1행: 분기 기준 토글(좌) + 그룹 필터(우) -->
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <!-- 분기 성장률 기준 토글 (전기비 QoQ / 전년동기비 YoY) -->
-                                <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="분기 성장률 기준">
-                                    <button type="button" data-cm-qmode="qoq" title="직전 분기 대비 성장률 (계절조정, 뉴스/내각부 발표 기준)" class="cm-qmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전기비 QoQ</button>
-                                    <button type="button" data-cm-qmode="yoy" title="전년 같은 분기 대비 성장률 (연간 성장률과 동일 기준)" class="cm-qmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">전년비 YoY</button>
+                            <!-- 1행: 명목/실질 GDP(좌) + 전기비/전년비(바로 옆) + 그룹 필터(우) -->
+                            <div class="flex flex-wrap items-center justify-between gap-1.5">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <!-- GDP 기준 토글 (명목 GDP / 실질 GDP) -->
+                                    <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="GDP 기준">
+                                        <button type="button" data-cm-gdpmode="nominal" title="경상가격 기준 명목 GDP (IMF WEO)" class="cm-gdpmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer whitespace-nowrap">명목 GDP</button>
+                                        <button type="button" data-cm-gdpmode="real" title="물가 변동을 제거한 실질 GDP (World Bank, 2015년 불변가격 USD)" class="cm-gdpmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap">실질 GDP</button>
+                                    </div>
+                                    <!-- 분기 성장률 기준 토글 (전기비 QoQ / 전년동기비 YoY) -->
+                                    <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="분기 성장률 기준">
+                                        <button type="button" data-cm-qmode="qoq" title="직전 분기 대비 성장률 (계절조정, 뉴스/내각부 발표 기준)" class="cm-qmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer whitespace-nowrap">전기비 QoQ</button>
+                                        <button type="button" data-cm-qmode="yoy" title="전년 같은 분기 대비 성장률 (연간 성장률과 동일 기준)" class="cm-qmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap">전년비 YoY</button>
+                                    </div>
                                 </div>
                                 <!-- 그룹 필터 탭 -->
                                 <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium" role="group" aria-label="국가 그룹 필터">
-                                    <button type="button" data-cm-filter="ALL" class="cm-filter-btn px-2.5 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">전체 <span class="text-[10px] opacity-80">43</span></button>
-                                    <button type="button" data-cm-filter="OECD" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">OECD <span class="text-[10px] opacity-75">38</span></button>
-                                    <button type="button" data-cm-filter="BRICS" class="cm-filter-btn px-2.5 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">BRICS <span class="text-[10px] opacity-75">5</span></button>
+                                    <button type="button" data-cm-filter="ALL" class="cm-filter-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer whitespace-nowrap">전체 <span class="text-[10px] opacity-80">43</span></button>
+                                    <button type="button" data-cm-filter="OECD" class="cm-filter-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap">OECD <span class="text-[10px] opacity-75">38</span></button>
+                                    <button type="button" data-cm-filter="BRICS" class="cm-filter-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap">BRICS <span class="text-[10px] opacity-75">5</span></button>
                                 </div>
                             </div>
-                            <!-- 2행: 통화 표시 토글(전기비/전년비 밑 좌측 정렬) + 국가 검색(우측 끝 정렬) -->
+                            <!-- 2행: 통화 표시 토글(1행 좌측 아래 왼쪽 정렬) + 국가 검색(우측 끝 정렬) -->
                             <div class="flex items-center justify-between gap-2">
                                 <!-- 통화 표시 토글 (달러 USD / 원화 KRW) -->
                                 <div class="inline-flex rounded-lg bg-gray-100 p-0.5 border border-gray-200/90 text-[11px] sm:text-xs font-medium shrink-0" role="group" aria-label="통화 표시 단위">
-                                    <button type="button" data-cm-currency="USD" title="명목 GDP 및 1인당 GNI를 달러($)로 표시" class="cm-currency-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">달러 $</button>
+                                    <button type="button" data-cm-currency="USD" title="GDP 및 1인당 GNI를 달러($)로 표시" class="cm-currency-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer">달러 $</button>
                                     <button type="button" data-cm-currency="KRW" title="실시간 USD/KRW 환율을 적용해 원화(₩)로 환산 표시" class="cm-currency-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer">원화 ₩</button>
                                 </div>
                                 <!-- 국가명 빠른 검색 -->
@@ -3597,6 +3606,7 @@
         const cmState = {
             data: null,
             filter: 'ALL',       // 'ALL' | 'OECD' | 'BRICS'
+            gdpMode: 'nominal',  // 'nominal' (명목) | 'real' (실질, 2015 불변가격)
             qMode: 'qoq',        // 'qoq' (전기비) | 'yoy' (전년동기비)
             currency: 'USD',     // 'USD' | 'KRW'
             search: '',
@@ -3605,6 +3615,13 @@
             expanded: false,
             defaultLimit: 15
         };
+
+        function getCmGdpBillions(country) {
+            if (cmState.gdpMode === 'real' && country.realGdpBillions != null) {
+                return country.realGdpBillions;
+            }
+            return country.gdpBillions;
+        }
 
         function getCmUsdKrwRate() {
             const live = (typeof fxDataMap !== 'undefined' && fxDataMap['USDKRW'] && fxDataMap['USDKRW'].rawVal > 0)
@@ -3653,18 +3670,22 @@
         }
 
         function formatCountryGdpTitle(c) {
-            if (c.gdpBillions == null || isNaN(c.gdpBillions)) return '';
+            const val = getCmGdpBillions(c);
+            if (val == null || isNaN(val)) return '';
+            const isReal = cmState.gdpMode === 'real';
+            const year = isReal ? (c.realGdpYear || c.gdpYear) : c.gdpYear;
+            const label = isReal ? '실질 GDP (2015년 불변가격 기준)' : '명목 GDP';
             if (cmState.currency === 'KRW') {
                 const rate = getCmUsdKrwRate();
-                const trillionsKrw = (c.gdpBillions * rate) / 1000;
+                const trillionsKrw = (val * rate) / 1000;
                 const gyeong = Math.floor(trillionsKrw / 10000);
                 const remJo = Math.round(trillionsKrw % 10000);
                 const readable = gyeong > 0
                     ? `약 ${gyeong}경 ${remJo.toLocaleString('ko-KR')}조원`
                     : `약 ${Math.round(trillionsKrw).toLocaleString('ko-KR')}조원`;
-                return `${c.name} ${c.gdpYear}년 명목 GDP: ${readable} (적용 환율 ${rate.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원/USD)`;
+                return `${c.name} ${year}년 ${label}: ${readable} (적용 환율 ${rate.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원/USD)`;
             }
-            return `${c.name} ${c.gdpYear}년 명목 GDP: $${c.gdpBillions.toLocaleString('en-US')}B`;
+            return `${c.name} ${year}년 ${label}: $${val.toLocaleString('en-US')}B`;
         }
 
         function formatGrowthHtml(val, tooltipPrefix = '', includeSaar = false) {
@@ -3703,14 +3724,24 @@
 
         function updateCmPeriodBadge() {
             const periodBadge = document.getElementById('cmPeriodBadge');
-            if (!periodBadge || !cmState.data) return;
+            const sourceInfo = document.getElementById('cmSourceInfo');
+            if (!cmState.data) return;
             const loaded = cmState.data;
             const modeLabel = loaded.sourceMode === 'live' ? '실시간 공식 API' : (loaded.sourceMode === 'hybrid' ? '공식 API + 보완' : '최신 스냅샷');
+            const gdpLabel = cmState.gdpMode === 'real' ? '실질 GDP(2015 불변)' : '명목 GDP';
             const qLabel = cmState.qMode === 'qoq' ? '분기 전기비(QoQ)' : '분기 전년동기비(YoY)';
             const fxSuffix = cmState.currency === 'KRW'
                 ? ` · 환율 ${Math.round(getCmUsdKrwRate()).toLocaleString('ko-KR')}원`
                 : '';
-            periodBadge.textContent = `${loaded.annualYear}년 기준 · ${qLabel}${fxSuffix} · ${modeLabel}`;
+            if (periodBadge) {
+                periodBadge.textContent = `${loaded.annualYear}년 · ${gdpLabel} · ${qLabel}${fxSuffix} · ${modeLabel}`;
+            }
+            if (sourceInfo && loaded.sources) {
+                const gdpSrc = cmState.gdpMode === 'real'
+                    ? (loaded.sources.realGdp || `World Bank (${loaded.realGdpYear || loaded.annualYear}, 2015 불변가격)`)
+                    : loaded.sources.gdp;
+                sourceInfo.textContent = `출처: GDP ${gdpSrc} · GNI ${loaded.sources.gniPerCapita} · ${loaded.sources.quarterly} · 부채비율(일반정부 총부채/GDP)`;
+            }
         }
 
         function formatGniPerCapita(val) {
@@ -3744,12 +3775,27 @@
         }
 
         function initCountryMacroTable() {
+            const gdpModeBtns = document.querySelectorAll('.cm-gdpmode-btn');
             const qModeBtns = document.querySelectorAll('.cm-qmode-btn');
             const currencyBtns = document.querySelectorAll('.cm-currency-btn');
             const filterBtns = document.querySelectorAll('.cm-filter-btn');
             const searchInput = document.getElementById('cmSearchInput');
             const searchClear = document.getElementById('cmSearchClear');
             const toggleBtn = document.getElementById('cmToggleExpandBtn');
+
+            gdpModeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    cmState.gdpMode = btn.dataset.cmGdpmode === 'real' ? 'real' : 'nominal';
+                    gdpModeBtns.forEach(b => {
+                        const active = b === btn;
+                        b.className = active
+                            ? 'cm-gdpmode-btn px-2 py-1 rounded-md bg-white text-blue-600 shadow-sm font-semibold transition-all cursor-pointer whitespace-nowrap'
+                            : 'cm-gdpmode-btn px-2 py-1 rounded-md text-gray-600 hover:text-gray-900 transition-all cursor-pointer whitespace-nowrap';
+                    });
+                    updateCmPeriodBadge();
+                    renderCountryMacroTable();
+                });
+            });
 
             currencyBtns.forEach(btn => {
                 btn.addEventListener('click', () => {
@@ -3824,7 +3870,7 @@
         async function fetchCountryMacroTable() {
             const periodBadge = document.getElementById('cmPeriodBadge');
             const tbody = document.getElementById('cmTableBody');
-            const endpoints = ['/api/country-macro?v=2', 'https://earnings.bad-none.workers.dev/api/country-macro?v=2'];
+            const endpoints = ['/api/country-macro?v=3', 'https://earnings.bad-none.workers.dev/api/country-macro?v=3'];
 
             let loaded = null;
             for (const url of endpoints) {
@@ -3856,12 +3902,6 @@
 
             cmState.data = loaded;
             updateCmPeriodBadge();
-
-            const sourceInfo = document.getElementById('cmSourceInfo');
-            if (sourceInfo && loaded.sources) {
-                sourceInfo.textContent = `출처: ${loaded.sources.gdp} · ${loaded.sources.gniPerCapita} · ${loaded.sources.quarterly} · 부채비율(일반정부 총부채/GDP)`;
-            }
-
             renderCountryMacroTable();
         }
 
@@ -3874,6 +3914,10 @@
 
         function getCmSortValue(country, key) {
             if (key === 'name') return country.name || '';
+            if (key === 'gdpBillions') {
+                const v = getCmGdpBillions(country);
+                return v == null ? null : Number(v);
+            }
             if (key.startsWith('q:')) {
                 const qKey = key.slice(2);
                 const qMap = getCmQuarterMap(country);
@@ -3902,13 +3946,18 @@
             const toggleIcon = document.getElementById('cmToggleExpandIcon');
             if (!cmState.data || !thead || !tbody) return;
 
-            const { countries, quarters, annualYear, gniYear } = cmState.data;
+            const { countries, quarters, annualYear, gniYear, realGdpYear } = cmState.data;
             const isQoq = cmState.qMode === 'qoq';
             const isKrw = cmState.currency === 'KRW';
+            const isReal = cmState.gdpMode === 'real';
             const qSubLabel = isQoq ? '분기 QoQ' : '분기 YoY';
+            const gdpYr = isReal ? (realGdpYear || annualYear) : annualYear;
+            const gdpSubLabel = isReal
+                ? (isKrw ? `${gdpYr} 실질·조원` : `${gdpYr} 실질`)
+                : (isKrw ? `${gdpYr} 명목·조원` : `${gdpYr} 명목`);
             const columns = [
                 { key: 'name', label: '국가', sub: '', align: 'left', sticky: true },
-                { key: 'gdpBillions', label: 'GDP', sub: isKrw ? `${annualYear} 조원` : `${annualYear} 명목`, align: 'right' },
+                { key: 'gdpBillions', label: 'GDP', sub: gdpSubLabel, align: 'right' },
                 { key: 'annualGrowth', label: '연간 성장률', sub: `${annualYear} 실질`, align: 'right' },
                 ...quarters.map(q => ({
                     key: `q:${q}`,
@@ -4023,7 +4072,7 @@
                                 <span class="${nameWeight}">${c.name}</span>${bricsBadge}
                             </div>
                         </td>
-                        <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${formatCountryGdpTitle(c)}">${formatCountryGdp(c.gdpBillions)}</td>
+                        <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${formatCountryGdpTitle(c)}">${formatCountryGdp(getCmGdpBillions(c))}</td>
                         <td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(c.annualGrowth, `${c.name} ${c.annualYear}년 연간 실질 성장률`)}</td>
                         ${quarterCells}
                         <td class="px-2 sm:px-2.5 py-2 font-mono text-gray-700" title="${formatGniPerCapitaTitle(c)}">${formatGniPerCapita(c.gniPerCapita)}</td>
