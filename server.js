@@ -697,6 +697,352 @@ async function getCountryMacroData() {
     return payload;
 }
 
+// 3-3. 한·미·일 기준금리 & CPI 무중단 멀티소스 통합 조회 (NYFed + FRED + BOJ + BOK + OECD + BIS)
+let prMemoryCache = { data: null, expiresAt: 0 };
+let prLastGoodData = null;
+
+function prMapBojCallToPolicy(rawVal) {
+    if (rawVal < 0) return -0.10;
+    if (rawVal < 0.15) return 0.05;
+    return Number((Math.round(rawVal * 4) / 4).toFixed(2));
+}
+
+function prParseBokHistoryHtml(html, startStr, todayStr) {
+    const tbodyMatch = html.match(/<tbody[\s\S]*?<\/tbody>/i);
+    if (!tbodyMatch) return [];
+    const changes = [];
+    for (const tr of tbodyMatch[0].matchAll(/<tr[\s\S]*?<\/tr>/gi)) {
+        const tds = [...tr[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map(x => x[1].replace(/<[^>]+>/g, '').trim());
+        if (tds.length >= 3) {
+            const yr = tds[0].match(/^(\d{4})$/)?.[1];
+            const md = tds[1].match(/(\d{1,2})월\s*(\d{1,2})일/);
+            const rate = parseFloat(tds[2]);
+            if (yr && md && !isNaN(rate)) {
+                const date = `${yr}-${String(md[1]).padStart(2, '0')}-${String(md[2]).padStart(2, '0')}`;
+                changes.push({ date, value: Number(rate.toFixed(4)) });
+            }
+        }
+    }
+    if (changes.length === 0) return [];
+    changes.sort((a, b) => a.date.localeCompare(b.date));
+
+    const dateSet = new Set([startStr, todayStr]);
+    const ref30 = new Date(todayStr + 'T00:00:00Z');
+    ref30.setUTCDate(ref30.getUTCDate() - 30);
+    dateSet.add(ref30.toISOString().slice(0, 10));
+
+    for (const ch of changes) {
+        if (ch.date >= startStr && ch.date <= todayStr) {
+            dateSet.add(ch.date);
+            const prevD = new Date(ch.date + 'T00:00:00Z');
+            prevD.setUTCDate(prevD.getUTCDate() - 1);
+            const prevStr = prevD.toISOString().slice(0, 10);
+            if (prevStr >= startStr) dateSet.add(prevStr);
+        }
+    }
+
+    const cursor = new Date(startStr + 'T00:00:00Z');
+    const endDt = new Date(todayStr + 'T00:00:00Z');
+    while (cursor <= endDt) {
+        dateSet.add(cursor.toISOString().slice(0, 10));
+        cursor.setUTCDate(cursor.getUTCDate() + 3);
+    }
+
+    const sortedDates = [...dateSet].filter(d => d >= startStr && d <= todayStr).sort();
+    const series = [];
+    let ci = 0;
+    let activeVal = changes[0].value;
+    for (const d of sortedDates) {
+        while (ci < changes.length && changes[ci].date <= d) {
+            activeVal = changes[ci].value;
+            ci++;
+        }
+        series.push({ date: d, dateStr: d.replace(/-/g, ''), value: activeVal });
+    }
+    return series;
+}
+
+function prParseBojCallHtml(html, startStr) {
+    const map = new Map();
+    const re = /<tr[^>]*>\s*<t[dh][^>]*>\s*(\d{4})\/(\d{2})\/(\d{2})\s*<\/t[dh]>\s*<t[dh][^>]*>\s*(-?\d+(?:\.\d+)?)\s*<\/t[dh]>/gi;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+        const date = `${m[1]}-${m[2]}-${m[3]}`;
+        if (date < startStr) continue;
+        const raw = parseFloat(m[4]);
+        if (!isNaN(raw)) map.set(date, prMapBojCallToPolicy(raw));
+    }
+    return [...map.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, value]) => ({ date, dateStr: date.replace(/-/g, ''), value }));
+}
+
+function prParseOecdCpiXml(xml) {
+    const isoToKey = { USA: 'US', JPN: 'JP', KOR: 'KR' };
+    const byC = { US: {}, JP: {}, KR: {} };
+    const sRe = /<generic:Series>([\s\S]*?)<\/generic:Series>/g;
+    let sm;
+    while ((sm = sRe.exec(xml)) !== null) {
+        const area = sm[1].match(/id="REF_AREA"\s+value="([^"]+)"/)?.[1];
+        const key = isoToKey[area];
+        if (!key) continue;
+        const oRe = /<generic:Obs>([\s\S]*?)<\/generic:Obs>/g;
+        let om;
+        while ((om = oRe.exec(sm[1])) !== null) {
+            const periodM = om[1].match(/id="TIME_PERIOD"\s+value="(\d{4}-\d{2})"/);
+            const valM = om[1].match(/<generic:ObsValue\s+value="(-?\d+(?:\.\d+)?)"/);
+            if (periodM && valM) {
+                const v = parseFloat(valM[1]);
+                if (!isNaN(v)) byC[key][periodM[1]] = Number(v.toFixed(2));
+            }
+        }
+    }
+    return byC;
+}
+
+async function getPolicyRatesData() {
+    if (prMemoryCache.data && Date.now() < prMemoryCache.expiresAt) {
+        return prMemoryCache.data;
+    }
+
+    const now = new Date();
+    const start = new Date(now);
+    start.setFullYear(start.getFullYear() - 5);
+    const startStr = start.toISOString().slice(0, 10);
+    const endStr = now.toISOString().slice(0, 10);
+    const todayKstStr = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+    const cpiStart = new Date(now);
+    cpiStart.setFullYear(cpiStart.getFullYear() - 6);
+    const cpiStartMonth = cpiStart.toISOString().slice(0, 7);
+    const fredStartStr = cpiStart.toISOString().slice(0, 10);
+    const ua = { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' };
+
+    const [
+        nyRes,
+        fredUsRateRes,
+        bojCallRes,
+        bokHistRes,
+        bokMainRes,
+        oecdCpiRes,
+        fredCpiRes,
+        bisRateRes,
+        bisCpiRes
+    ] = await Promise.allSettled([
+        cmFetchWithTimeout(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${startStr}&endDate=${endStr}`, { headers: { ...ua, Accept: 'application/json' } }, 8000).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARU&cosd=${startStr}`, { headers: { ...ua, Accept: 'text/csv' } }, 7000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout('https://www.stat-search.boj.or.jp/ssi/mtshtml/fm01_d_1_en.html', { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout('https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200643', { headers: ua }, 8000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout('https://www.bok.or.kr/portal/main/main.do', { headers: ua }, 7000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_G20_PRICES@DF_G20_PRICES,/USA+JPN+KOR.M.N.CPI.PA._T.N.GY?startPeriod=${cpiStartMonth}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=${fredStartStr}`, { headers: { ...ua, Accept: 'text/csv' } }, 7000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.JP+KR?startPeriod=${startStr}&detail=dataonly&format=csv`, { headers: { ...ua, Accept: 'text/csv' } }, 5000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_LONG_CPI/1.0/M.US+JP+KR.771?startPeriod=${cpiStartMonth}&detail=dataonly&format=csv`, { headers: { ...ua, Accept: 'text/csv' } }, 5000).then(r => r.ok ? r.text() : null)
+    ]);
+
+    const history = { US: [], JP: [], KR: [] };
+    const rates = {};
+    const cpiHistory = { US: [], JP: [], KR: [] };
+    const cpi = {};
+    const sources = {};
+
+    const summarizeSeries = (series) => {
+        if (!series || series.length === 0) return null;
+        const latest = series[series.length - 1];
+        const refDate = new Date(latest.date + 'T00:00:00Z');
+        refDate.setUTCDate(refDate.getUTCDate() - 30);
+        const monthAgoStr = refDate.toISOString().slice(0, 10);
+        let prevMonthVal = series[0].value;
+        for (let i = series.length - 1; i >= 0; i--) {
+            if (series[i].date <= monthAgoStr) {
+                prevMonthVal = series[i].value;
+                break;
+            }
+        }
+        const momDiff = Number((latest.value - prevMonthVal).toFixed(4));
+        return { latest, momDiff };
+    };
+
+    const usMap = new Map();
+    if (fredUsRateRes.status === 'fulfilled' && typeof fredUsRateRes.value === 'string') {
+        for (const line of fredUsRateRes.value.split(/\r?\n/)) {
+            const m = line.match(/^(\d{4}-\d{2}-\d{2}),(-?\d+(?:\.\d+)?)/);
+            if (m) {
+                const v = parseFloat(m[2]);
+                if (!isNaN(v)) usMap.set(m[1], Number(v.toFixed(4)));
+            }
+        }
+    }
+    let hasNyFed = false;
+    if (nyRes.status === 'fulfilled' && nyRes.value && Array.isArray(nyRes.value.refRates)) {
+        for (const r of nyRes.value.refRates) {
+            if (r.effectiveDate && (r.targetRateTo != null || r.percentRate != null)) {
+                const topVal = r.targetRateTo != null ? Number(r.targetRateTo) : Number(r.percentRate);
+                if (!isNaN(topVal)) {
+                    usMap.set(r.effectiveDate, Number(topVal.toFixed(4)));
+                    hasNyFed = true;
+                }
+            }
+        }
+    }
+    if (usMap.size > 0) {
+        history.US = [...usMap.entries()]
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([date, value]) => ({ date, dateStr: date.replace(/-/g, ''), value }));
+        sources.rateUS = hasNyFed ? 'NYFed + FRED' : 'FRED DFEDTARU';
+    }
+
+    const bisRates = { JP: [], KR: [] };
+    if (bisRateRes.status === 'fulfilled' && typeof bisRateRes.value === 'string') {
+        for (const line of bisRateRes.value.split(/\r?\n/)) {
+            const m = line.match(/^D,(JP|KR),(?:.*?,)?(\d{4}-\d{2}-\d{2}),(-?\d+(?:\.\d+)?)/);
+            if (m) {
+                const v = parseFloat(m[3]);
+                if (!isNaN(v)) bisRates[m[1]].push({ date: m[2], dateStr: m[2].replace(/-/g, ''), value: v });
+            }
+        }
+        bisRates.JP.sort((a, b) => a.date.localeCompare(b.date));
+        bisRates.KR.sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    if (bojCallRes.status === 'fulfilled' && typeof bojCallRes.value === 'string') {
+        const bojSeries = prParseBojCallHtml(bojCallRes.value, startStr);
+        if (bojSeries.length > 0) {
+            history.JP = bojSeries;
+            sources.rateJP = 'BOJ Official';
+        }
+    }
+    if (history.JP.length === 0 && bisRates.JP.length > 0) {
+        history.JP = bisRates.JP;
+        sources.rateJP = 'BIS WS_CBPOL';
+    }
+
+    if (bokHistRes.status === 'fulfilled' && typeof bokHistRes.value === 'string') {
+        const bokSeries = prParseBokHistoryHtml(bokHistRes.value, startStr, todayKstStr);
+        if (bokSeries.length > 0) {
+            history.KR = bokSeries;
+            sources.rateKR = 'BOK Official';
+        }
+    }
+    if (history.KR.length === 0 && bisRates.KR.length > 0) {
+        history.KR = bisRates.KR;
+        sources.rateKR = 'BIS WS_CBPOL';
+    }
+    if (bokMainRes.status === 'fulfilled' && typeof bokMainRes.value === 'string') {
+        const bokMatch = bokMainRes.value.match(/기준금리<\/strong>\s*<span[^>]*>\s*<span[^>]*>\s*<em>([0-9.]+)<\/em>/i);
+        if (bokMatch) {
+            const liveKr = parseFloat(bokMatch[1]);
+            if (!isNaN(liveKr)) {
+                const lastPt = history.KR[history.KR.length - 1];
+                if (!lastPt || Math.abs(lastPt.value - liveKr) > 1e-6 || lastPt.date < todayKstStr) {
+                    if (lastPt && lastPt.date === todayKstStr) lastPt.value = liveKr;
+                    else history.KR.push({ date: todayKstStr, dateStr: todayKstStr.replace(/-/g, ''), value: liveKr });
+                }
+                if (!sources.rateKR) sources.rateKR = 'BOK Live';
+            }
+        }
+    }
+
+    const rateLabels = { US: '미국 기준금리', JP: '일본 기준금리', KR: '한국 기준금리' };
+    ['US', 'JP', 'KR'].forEach(c => {
+        const sum = summarizeSeries(history[c]);
+        if (sum) {
+            rates[c] = {
+                label: rateLabels[c],
+                valText: `${sum.latest.value.toFixed(2)}%`,
+                rawVal: sum.latest.value,
+                chgVal: sum.momDiff,
+                changeNum: sum.momDiff,
+                effectiveDate: sum.latest.date
+            };
+        }
+    });
+
+    const cpiMap = { US: {}, JP: {}, KR: {} };
+    if (bisCpiRes.status === 'fulfilled' && typeof bisCpiRes.value === 'string') {
+        for (const line of bisCpiRes.value.split(/\r?\n/)) {
+            const m = line.match(/^M,(US|JP|KR),771,(\d{4}-\d{2}),(-?\d+(?:\.\d+)?)/);
+            if (m) {
+                const v = parseFloat(m[3]);
+                if (!isNaN(v)) cpiMap[m[1]][m[2]] = Number(v.toFixed(2));
+            }
+        }
+    }
+    if (oecdCpiRes.status === 'fulfilled' && typeof oecdCpiRes.value === 'string') {
+        const oecdParsed = prParseOecdCpiXml(oecdCpiRes.value);
+        ['US', 'JP', 'KR'].forEach(c => {
+            const entries = Object.entries(oecdParsed[c]);
+            if (entries.length > 0) {
+                for (const [ym, v] of entries) cpiMap[c][ym] = v;
+                sources[`cpi${c}`] = 'OECD G20 CPI';
+            }
+        });
+    }
+    if (fredCpiRes.status === 'fulfilled' && typeof fredCpiRes.value === 'string') {
+        const idxByMonth = {};
+        for (const line of fredCpiRes.value.split(/\r?\n/)) {
+            const m = line.match(/^(\d{4}-\d{2})-\d{2},([0-9.]+)/);
+            if (m) idxByMonth[m[1]] = parseFloat(m[2]);
+        }
+        for (const ym of Object.keys(idxByMonth).sort()) {
+            const [y, mo] = ym.split('-');
+            const prevYm = `${Number(y) - 1}-${mo}`;
+            if (idxByMonth[prevYm] > 0) {
+                const yoy = Number((((idxByMonth[ym] / idxByMonth[prevYm]) - 1) * 100).toFixed(2));
+                if (cpiMap.US[ym] == null) cpiMap.US[ym] = yoy;
+            }
+        }
+        if (Object.keys(cpiMap.US).length > 0) {
+            sources.cpiUS = sources.cpiUS ? `${sources.cpiUS} + FRED` : 'FRED CPIAUCNS';
+        }
+    }
+
+    const cpiLabels = { US: '미국 CPI', JP: '일본 CPI', KR: '한국 CPI' };
+    ['US', 'JP', 'KR'].forEach(c => {
+        const months = Object.keys(cpiMap[c]).filter(ym => ym >= cpiStartMonth).sort();
+        cpiHistory[c] = months.map(ym => ({
+            month: ym,
+            date: `${ym}-01`,
+            dateStr: `${ym.replace(/-/g, '')}01`,
+            value: cpiMap[c][ym]
+        }));
+        const s = cpiHistory[c];
+        if (s.length > 0) {
+            const latest = s[s.length - 1];
+            const prev = s.length >= 2 ? s[s.length - 2] : latest;
+            const momDiff = Number((latest.value - prev.value).toFixed(2));
+            cpi[c] = {
+                label: cpiLabels[c],
+                valText: `${latest.value.toFixed(2)}%`,
+                rawVal: latest.value,
+                chgVal: momDiff,
+                changeNum: momDiff,
+                effectiveDate: latest.month
+            };
+        }
+    });
+
+    if (prLastGoodData) {
+        ['US', 'JP', 'KR'].forEach(c => {
+            if (!rates[c] && prLastGoodData.rates?.[c]) {
+                rates[c] = prLastGoodData.rates[c];
+                history[c] = prLastGoodData.history?.[c] || [];
+            }
+            if (!cpi[c] && prLastGoodData.cpi?.[c]) {
+                cpi[c] = prLastGoodData.cpi[c];
+                cpiHistory[c] = prLastGoodData.cpiHistory?.[c] || [];
+            }
+        });
+    }
+
+    const payload = { ok: true, updatedAt: new Date().toISOString(), sources, rates, history, cpi, cpiHistory };
+    if (['US', 'JP', 'KR'].every(c => !!rates[c] && !!cpi[c])) {
+        prLastGoodData = payload;
+        prMemoryCache = { data: payload, expiresAt: Date.now() + 30 * 60 * 1000 };
+    }
+    return payload;
+}
+
 // 4. HTTP 서버 구동
 const server = http.createServer(async (req, res) => {
     // CORS 헤더 설정 (file:/// 또는 타 포트 접근 허용)
@@ -734,156 +1080,23 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // API: 한·미·일 기준금리 & CPI 조회 (5년 시계열 + 전월 대비 변동폭)
+    // API: 한·미·일 기준금리 & CPI 조회 (무중단 멀티소스: NYFed·FRED·BOJ·BOK·OECD·BIS + 30분 캐시 + 최후 정상값 폴백)
     if (pathname === '/api/policy-rates') {
         try {
-            const now = new Date();
-            const start = new Date(now);
-            start.setFullYear(start.getFullYear() - 5);
-            const startStr = start.toISOString().slice(0, 10);
-            const endStr = now.toISOString().slice(0, 10);
-            const cpiStart = new Date(now);
-            cpiStart.setFullYear(cpiStart.getFullYear() - 6);
-            const cpiStartMonth = cpiStart.toISOString().slice(0, 7);
-            const fredStartStr = cpiStart.toISOString().slice(0, 10);
-
-            const [nyRes, bisRes, bokRes, bisCpiRes, fredCpiRes] = await Promise.allSettled([
-                fetch(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${startStr}&endDate=${endStr}`, {
-                    headers: { 'Accept': 'application/json', 'User-Agent': 'EarningsViewer/1.0' }
-                }).then(r => r.ok ? r.json() : null),
-                fetch(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.JP+KR?startPeriod=${startStr}&detail=dataonly&format=csv`, {
-                    headers: { 'Accept': 'text/csv', 'User-Agent': 'EarningsViewer/1.0' }
-                }).then(r => r.ok ? r.text() : null),
-                fetch('https://www.bok.or.kr/portal/main/main.do', {
-                    headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' }
-                }).then(r => r.ok ? r.text() : null),
-                fetch(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_LONG_CPI/1.0/M.US+JP+KR.771?startPeriod=${cpiStartMonth}&detail=dataonly&format=csv`, {
-                    headers: { 'Accept': 'text/csv', 'User-Agent': 'EarningsViewer/1.0' }
-                }).then(r => r.ok ? r.text() : null),
-                fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=${fredStartStr}`, {
-                    headers: { 'Accept': 'text/csv', 'User-Agent': 'EarningsViewer/1.0' }
-                }).then(r => r.ok ? r.text() : null)
-            ]);
-
-            const history = { US: [], JP: [], KR: [] };
-            const rates = {};
-            const cpiHistory = { US: [], JP: [], KR: [] };
-            const cpi = {};
-            const summarizeSeries = (series) => {
-                if (!series || series.length === 0) return null;
-                const latest = series[series.length - 1];
-                const refDate = new Date(latest.date + 'T00:00:00Z');
-                refDate.setUTCDate(refDate.getUTCDate() - 30);
-                const monthAgoStr = refDate.toISOString().slice(0, 10);
-                let prevMonthVal = series[0].value;
-                for (let i = series.length - 1; i >= 0; i--) {
-                    if (series[i].date <= monthAgoStr) {
-                        prevMonthVal = series[i].value;
-                        break;
-                    }
-                }
-                const momDiff = Number((latest.value - prevMonthVal).toFixed(4));
-                return { latest, momDiff };
-            };
-
-            if (nyRes.status === 'fulfilled' && nyRes.value && Array.isArray(nyRes.value.refRates)) {
-                history.US = nyRes.value.refRates
-                    .filter(r => r.effectiveDate && (r.targetRateTo != null || r.percentRate != null))
-                    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
-                    .map(r => {
-                        const topVal = r.targetRateTo != null ? Number(r.targetRateTo) : Number(r.percentRate);
-                        return {
-                            date: r.effectiveDate,
-                            dateStr: r.effectiveDate.replace(/-/g, ''),
-                            value: Number(topVal.toFixed(4))
-                        };
-                    });
-                const sum = summarizeSeries(history.US);
-                if (sum) {
-                    rates.US = { label: '미국 기준금리', valText: `${sum.latest.value.toFixed(2)}%`, rawVal: sum.latest.value, chgVal: sum.momDiff, changeNum: sum.momDiff, effectiveDate: sum.latest.date };
-                }
-            }
-
-            if (bisRes.status === 'fulfilled' && typeof bisRes.value === 'string') {
-                const parsed = { JP: [], KR: [] };
-                for (const line of bisRes.value.split(/\r?\n/)) {
-                    const m = line.match(/^D,(JP|KR),(?:.*?,)?(\d{4}-\d{2}-\d{2}),(-?\d+(?:\.\d+)?)/);
-                    if (m) {
-                        const v = parseFloat(m[3]);
-                        if (!isNaN(v)) parsed[m[1]].push({ date: m[2], dateStr: m[2].replace(/-/g, ''), value: v });
-                    }
-                }
-                history.JP = parsed.JP.sort((a, b) => a.date.localeCompare(b.date));
-                history.KR = parsed.KR.sort((a, b) => a.date.localeCompare(b.date));
-            }
-
-            if (bokRes.status === 'fulfilled' && typeof bokRes.value === 'string') {
-                const bokMatch = bokRes.value.match(/기준금리<\/strong>\s*<span[^>]*>\s*<span[^>]*>\s*<em>([0-9.]+)<\/em>/i);
-                if (bokMatch) {
-                    const liveKr = parseFloat(bokMatch[1]);
-                    if (!isNaN(liveKr)) {
-                        const todayStr = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
-                        const lastPt = history.KR[history.KR.length - 1];
-                        if (!lastPt || Math.abs(lastPt.value - liveKr) > 1e-6 || lastPt.date < todayStr) {
-                            if (lastPt && lastPt.date === todayStr) lastPt.value = liveKr;
-                            else history.KR.push({ date: todayStr, dateStr: todayStr.replace(/-/g, ''), value: liveKr });
-                        }
-                    }
-                }
-            }
-
-            const jpSum = summarizeSeries(history.JP);
-            if (jpSum) rates.JP = { label: '일본 기준금리', valText: `${jpSum.latest.value.toFixed(2)}%`, rawVal: jpSum.latest.value, chgVal: jpSum.momDiff, changeNum: jpSum.momDiff, effectiveDate: jpSum.latest.date };
-            const krSum = summarizeSeries(history.KR);
-            if (krSum) rates.KR = { label: '한국 기준금리', valText: `${krSum.latest.value.toFixed(2)}%`, rawVal: krSum.latest.value, chgVal: krSum.momDiff, changeNum: krSum.momDiff, effectiveDate: krSum.latest.date };
-
-            if (bisCpiRes.status === 'fulfilled' && typeof bisCpiRes.value === 'string') {
-                const parsedCpi = { US: [], JP: [], KR: [] };
-                for (const line of bisCpiRes.value.split(/\r?\n/)) {
-                    const m = line.match(/^M,(US|JP|KR),771,(\d{4}-\d{2}),(-?\d+(?:\.\d+)?)/);
-                    if (m) {
-                        const v = parseFloat(m[3]);
-                        if (!isNaN(v)) parsedCpi[m[1]].push({ month: m[2], date: `${m[2]}-01`, dateStr: `${m[2].replace(/-/g, '')}01`, value: Number(v.toFixed(2)) });
-                    }
-                }
-                ['US', 'JP', 'KR'].forEach(c => { cpiHistory[c] = parsedCpi[c].sort((a, b) => a.month.localeCompare(b.month)); });
-            }
-
-            if (fredCpiRes.status === 'fulfilled' && typeof fredCpiRes.value === 'string') {
-                const idxByMonth = {};
-                for (const line of fredCpiRes.value.split(/\r?\n/)) {
-                    const m = line.match(/^(\d{4}-\d{2})-\d{2},([0-9.]+)/);
-                    if (m) idxByMonth[m[1]] = parseFloat(m[2]);
-                }
-                const lastBisMonth = cpiHistory.US.length > 0 ? cpiHistory.US[cpiHistory.US.length - 1].month : '';
-                for (const ym of Object.keys(idxByMonth).sort()) {
-                    if (ym > lastBisMonth) {
-                        const [y, mo] = ym.split('-');
-                        const prevYm = `${Number(y) - 1}-${mo}`;
-                        if (idxByMonth[prevYm] > 0) {
-                            const yoy = ((idxByMonth[ym] / idxByMonth[prevYm]) - 1) * 100;
-                            cpiHistory.US.push({ month: ym, date: `${ym}-01`, dateStr: `${ym.replace(/-/g, '')}01`, value: Number(yoy.toFixed(2)) });
-                        }
-                    }
-                }
-            }
-
-            const cpiLabels = { US: '미국 CPI', JP: '일본 CPI', KR: '한국 CPI' };
-            ['US', 'JP', 'KR'].forEach(c => {
-                const s = cpiHistory[c];
-                if (s.length > 0) {
-                    const latest = s[s.length - 1];
-                    const prev = s.length >= 2 ? s[s.length - 2] : latest;
-                    const momDiff = Number((latest.value - prev.value).toFixed(2));
-                    cpi[c] = { label: cpiLabels[c], valText: `${latest.value.toFixed(2)}%`, rawVal: latest.value, chgVal: momDiff, changeNum: momDiff, effectiveDate: latest.month };
-                }
+            const data = await getPolicyRatesData();
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'public, max-age=1800'
             });
-
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: true, rates, history, cpi, cpiHistory }));
+            res.end(JSON.stringify(data));
         } catch (err) {
-            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, error: err.message }));
+            if (prLastGoodData) {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify(prLastGoodData));
+            } else {
+                res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: false, error: err.message }));
+            }
         }
         return;
     }

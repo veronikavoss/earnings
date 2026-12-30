@@ -2841,21 +2841,52 @@
             }
         }
 
+        const POLICY_RATES_STORAGE_KEY = 'policy_rates_last_good_v1';
+
+        function applyPolicyRatesPayload(json) {
+            if (!json || !json.ok) return false;
+            let applied = false;
+            ['US', 'JP', 'KR'].forEach(c => {
+                if (json.rates && json.rates[c]) {
+                    policyRateDataMap[c] = json.rates[c];
+                    applied = true;
+                }
+                if (json.history && Array.isArray(json.history[c]) && json.history[c].length > 0) {
+                    policyRateHistoryMap[c] = json.history[c];
+                }
+                if (json.cpi && json.cpi[c]) {
+                    cpiDataMap[c] = json.cpi[c];
+                    applied = true;
+                }
+                if (json.cpiHistory && Array.isArray(json.cpiHistory[c]) && json.cpiHistory[c].length > 0) {
+                    cpiHistoryMap[c] = json.cpiHistory[c];
+                }
+            });
+            return applied;
+        }
+
         async function fetchPolicyRates() {
-            const endpoints = ['/api/policy-rates?v=5y2', 'https://earnings.bad-none.workers.dev/api/policy-rates?v=5y2'];
+            // 직전 정상 데이터를 미리 복원해 두어 일시 네트워크 지연 시에도 빈 칸('-') 방지
+            try {
+                const cachedRaw = localStorage.getItem(POLICY_RATES_STORAGE_KEY);
+                if (cachedRaw) {
+                    const cached = JSON.parse(cachedRaw);
+                    if (cached && cached.ok) applyPolicyRatesPayload(cached);
+                }
+            } catch (e) {}
+
+            const endpoints = ['/api/policy-rates?v=5y3', 'https://earnings.bad-none.workers.dev/api/policy-rates?v=5y3'];
             for (const url of endpoints) {
                 try {
-                    const res = await fetchWithTimeout(url, { timeout: 6000 });
+                    const res = await fetchWithTimeout(url, { timeout: 12000 });
                     if (res.ok) {
                         const json = await res.json();
-                        if (json && json.ok && json.rates) {
-                            ['US', 'JP', 'KR'].forEach(c => {
-                                if (json.rates[c]) policyRateDataMap[c] = json.rates[c];
-                                if (json.history && Array.isArray(json.history[c])) policyRateHistoryMap[c] = json.history[c];
-                                if (json.cpi && json.cpi[c]) cpiDataMap[c] = json.cpi[c];
-                                if (json.cpiHistory && Array.isArray(json.cpiHistory[c])) cpiHistoryMap[c] = json.cpiHistory[c];
-                            });
-                            return true;
+                        if (applyPolicyRatesPayload(json)) {
+                            const hasAll = ['US', 'JP', 'KR'].every(c => json.rates?.[c] && json.cpi?.[c]);
+                            if (hasAll) {
+                                try { localStorage.setItem(POLICY_RATES_STORAGE_KEY, JSON.stringify(json)); } catch (e) {}
+                                return true;
+                            }
                         }
                     }
                 } catch (e) {}
