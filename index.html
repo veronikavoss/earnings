@@ -597,17 +597,21 @@
         const bondDataMap = {
             US: {
                 short: { label: '미국 국채 2년', valText: '-', changeNum: null, rawVal: null, pctVal: null },
-                long: { label: '미국 국채 10년', valText: '-', changeNum: null, rawVal: null, pctVal: null }
+                long: { label: '미국 국채 10년', valText: '-', changeNum: null, rawVal: null, pctVal: null },
+                ultra: { label: '미국 국채 30년', valText: '-', changeNum: null, rawVal: null, pctVal: null }
             },
             KR: {
                 short: { label: '한국 국채 3년', valText: '-', changeNum: null, rawVal: null, pctVal: null },
-                long: { label: '한국 국채 10년', valText: '-', changeNum: null, rawVal: null, pctVal: null }
+                long: { label: '한국 국채 10년', valText: '-', changeNum: null, rawVal: null, pctVal: null },
+                ultra: { label: '한국 국채 30년', valText: '-', changeNum: null, rawVal: null, pctVal: null }
             },
             JP: {
                 short: { label: '일본 국채 2년', valText: '-', changeNum: null, rawVal: null, pctVal: null },
-                long: { label: '일본 국채 10년', valText: '-', changeNum: null, rawVal: null, pctVal: null }
+                long: { label: '일본 국채 10년', valText: '-', changeNum: null, rawVal: null, pctVal: null },
+                ultra: { label: '일본 국채 30년', valText: '-', changeNum: null, rawVal: null, pctVal: null }
             }
         };
+        let kr30yHistoryList = [];
         const policyRateDataMap = {
             US: { label: '미국 기준금리', valText: '-', changeNum: null, chgVal: 0, rawVal: null },
             JP: { label: '일본 기준금리', valText: '-', changeNum: null, chgVal: 0, rawVal: null },
@@ -1237,6 +1241,11 @@
                 { key: 'KR_long', defaultLabel: '한국 국채 10년' }
             ],
             [
+                { key: 'US_ultra', defaultLabel: '미국 국채 30년' },
+                { key: 'JP_ultra', defaultLabel: '일본 국채 30년' },
+                { key: 'KR_ultra', defaultLabel: '한국 국채 30년' }
+            ],
+            [
                 { key: 'GOLD', defaultLabel: '금 (1돈)' },
                 { key: 'WTI', defaultLabel: 'WTI 원유' },
                 { key: 'BTC', defaultLabel: '비트코인' }
@@ -1279,7 +1288,7 @@
                 const p = policyRateDataMap[country];
                 return p ? { data: p, suffix: '%p' } : null;
             }
-            if (key.endsWith('_short') || key.endsWith('_long')) {
+            if (key.endsWith('_short') || key.endsWith('_long') || key.endsWith('_ultra')) {
                 const [country, term] = key.split('_');
                 const b = bondDataMap[country]?.[term];
                 return b ? { data: b, suffix: '%p' } : null;
@@ -1512,6 +1521,31 @@
                 formatVal: v => v.toFixed(2) + '%',
                 formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p`,
                 getLive: () => bondDataMap.JP.long
+            },
+            US_ultra: {
+                title: '미국 국채 30년 (US 30Y)',
+                cnbcSymbol: 'US30Y',
+                yahooSymbol: '^TYX',
+                multiplier: 1,
+                formatVal: v => v.toFixed(2) + '%',
+                formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p`,
+                getLive: () => bondDataMap.US.ultra
+            },
+            JP_ultra: {
+                title: '일본 국채 30년 (JP 30Y)',
+                cnbcSymbol: 'JP30Y',
+                yahooSymbol: null,
+                multiplier: 1,
+                formatVal: v => v.toFixed(2) + '%',
+                formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p`,
+                getLive: () => bondDataMap.JP.ultra
+            },
+            KR_ultra: {
+                title: '한국 국채 30년 (KR 30Y)',
+                isKr30y: true,
+                formatVal: v => v.toFixed(2) + '%',
+                formatDiff: (chg) => `${chg > 0 ? '▲' : chg < 0 ? '▼' : '-'} ${Math.abs(chg).toFixed(2)}%p`,
+                getLive: () => bondDataMap.KR.ultra
             },
             US_cpi: {
                 title: '미국 CPI (소비자물가 YoY)',
@@ -1758,6 +1792,33 @@
                         high: p.value,
                         low: p.value,
                         close: p.value
+                    }));
+                    macroHistoryCache[cacheKey] = mapped;
+                    return mapped;
+                }
+                return null;
+            }
+
+            // 한국 국채 30년 시계열 (네이버 증권 KR30YT=RR - 최대 5년)
+            if (meta.isKr30y) {
+                if (!kr30yHistoryList || kr30yHistoryList.length === 0) {
+                    await fetchPolicyRates().catch(() => null);
+                }
+                const rawSeries = kr30yHistoryList || [];
+                if (rawSeries.length > 0) {
+                    const cutoff = new Date();
+                    cutoff.setDate(cutoff.getDate() - pCfg.days);
+                    const cutoffStr = cutoff.toISOString().slice(0, 10);
+                    let filtered = rawSeries.filter(p => p.date >= cutoffStr);
+                    if (filtered.length < 2) filtered = rawSeries.slice(-Math.min(rawSeries.length, 5));
+                    const mapped = filtered.map(p => ({
+                        dateStr: p.dateStr,
+                        label: formatKoreanDateLabel(p.dateStr, includeYear),
+                        value: p.value,
+                        open: p.open ?? p.value,
+                        high: p.high ?? p.value,
+                        low: p.low ?? p.value,
+                        close: p.close ?? p.value
                     }));
                     macroHistoryCache[cacheKey] = mapped;
                     return mapped;
@@ -2377,13 +2438,14 @@
             let fxLoaded = false;
             let us2yLoaded = false;
             let us10yLoaded = false;
+            let us30yLoaded = false;
             let djiLoaded = false;
             let ixicLoaded = false;
             let spxLoaded = false;
 
-            // 1순위: CNBC 실시간 글로벌 마켓 피드 (환율 6종, 국채 6종 [미국/한국/일본], 3대 지수 3종 동시 초고속 조회)
+            // 1순위: CNBC 실시간 글로벌 마켓 피드 (환율 6종, 국채 8종 [미국/한국/일본 2·3·10·30년], 3대 지수 3종 동시 초고속 조회)
             try {
-                const cnbcUrl = 'https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=US2Y%7CUS10Y%7CKRW%3D%7C.DXY%7CJPYKRW%3D%7CEURKRW%3D%7CJPY%3D%7CUSDEUR%3D%7CJP2Y%7CJP10Y%7CKR3YT%3DRR%7CKR10Y%7C.DJI%7C.IXIC%7C.SPX%7C.KS11%7C.N225%7C.SSEC&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1';
+                const cnbcUrl = 'https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=US2Y%7CUS10Y%7CUS30Y%7CKRW%3D%7C.DXY%7CJPYKRW%3D%7CEURKRW%3D%7CJPY%3D%7CUSDEUR%3D%7CJP2Y%7CJP10Y%7CJP30Y%7CKR3YT%3DRR%7CKR10Y%7C.DJI%7C.IXIC%7C.SPX%7C.KS11%7C.N225%7C.SSEC&requestMethod=itv&noform=1&partnerId=2&fund=1&exthrs=1&output=json&events=1';
                 const res = await fetchWithTimeout(cnbcUrl, { timeout: 4500 });
                 if (res.ok) {
                     const json = await res.json();
@@ -2476,6 +2538,13 @@
                                 bondDataMap.US.long.chgVal = chgVal;
                                 bondDataMap.US.long.pctVal = pctVal;
                                 us10yLoaded = true;
+                            } else if (q.symbol === 'US30Y') {
+                                bondDataMap.US.ultra.valText = lastVal.toFixed(2) + '%';
+                                bondDataMap.US.ultra.changeNum = chgVal;
+                                bondDataMap.US.ultra.rawVal = lastVal;
+                                bondDataMap.US.ultra.chgVal = chgVal;
+                                bondDataMap.US.ultra.pctVal = pctVal;
+                                us30yLoaded = true;
                             } else if (q.symbol === 'KR3YT=RR') {
                                 bondDataMap.KR.short.valText = lastVal.toFixed(2) + '%';
                                 bondDataMap.KR.short.changeNum = chgVal;
@@ -2500,6 +2569,12 @@
                                 bondDataMap.JP.long.rawVal = lastVal;
                                 bondDataMap.JP.long.chgVal = chgVal;
                                 bondDataMap.JP.long.pctVal = pctVal;
+                            } else if (q.symbol === 'JP30Y') {
+                                bondDataMap.JP.ultra.valText = lastVal.toFixed(2) + '%';
+                                bondDataMap.JP.ultra.changeNum = chgVal;
+                                bondDataMap.JP.ultra.rawVal = lastVal;
+                                bondDataMap.JP.ultra.chgVal = chgVal;
+                                bondDataMap.JP.ultra.pctVal = pctVal;
                             } else if (q.symbol === '.DJI') {
                                 const formatted = lastVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                                 indexDataMap['DJI'] = { label: '다우존스', valText: formatted, changeNum: pctVal, rawVal: lastVal, chgVal, pctVal };
@@ -2669,6 +2744,20 @@
                         bondDataMap.US.long.rawVal = tnQuote.price;
                         bondDataMap.US.long.chgVal = diff;
                         us10yLoaded = true;
+                    }
+                } catch (e) {}
+            }
+
+            if (!us30yLoaded) {
+                try {
+                    const tyxQuote = await fetchYahooQuote('^TYX');
+                    if (tyxQuote && tyxQuote.price) {
+                        const diff = tyxQuote.prevClose ? (tyxQuote.price - tyxQuote.prevClose) : 0;
+                        bondDataMap.US.ultra.valText = tyxQuote.price.toFixed(2) + '%';
+                        bondDataMap.US.ultra.changeNum = diff;
+                        bondDataMap.US.ultra.rawVal = tyxQuote.price;
+                        bondDataMap.US.ultra.chgVal = diff;
+                        us30yLoaded = true;
                     }
                 } catch (e) {}
             }
@@ -2862,6 +2951,13 @@
                     cpiHistoryMap[c] = json.cpiHistory[c];
                 }
             });
+            if (json.kr30y && json.kr30y.valText) {
+                bondDataMap.KR.ultra = { ...bondDataMap.KR.ultra, ...json.kr30y };
+                applied = true;
+            }
+            if (Array.isArray(json.kr30yHistory) && json.kr30yHistory.length > 0) {
+                kr30yHistoryList = json.kr30yHistory;
+            }
             return applied;
         }
 
@@ -2875,7 +2971,7 @@
                 }
             } catch (e) {}
 
-            const endpoints = ['/api/policy-rates?v=5y3', 'https://earnings.bad-none.workers.dev/api/policy-rates?v=5y3'];
+            const endpoints = ['/api/policy-rates?v=5y4', 'https://earnings.bad-none.workers.dev/api/policy-rates?v=5y4'];
             for (const url of endpoints) {
                 try {
                     const res = await fetchWithTimeout(url, { timeout: 12000 });

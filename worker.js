@@ -548,7 +548,9 @@ async function fetchPolicyRatesData() {
         oecdCpiRes,
         fredCpiRes,
         bisRateRes,
-        bisCpiRes
+        bisCpiRes,
+        naverKr30yQuoteRes,
+        naverKr30yChartRes
     ] = await Promise.allSettled([
         prFetchWithTimeout(`https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate=${startStr}&endDate=${endStr}`, { headers: { ...ua, Accept: 'application/json' } }, 8000).then(r => r.ok ? r.json() : null),
         prFetchWithTimeout(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARU&cosd=${startStr}`, { headers: { ...ua, Accept: 'text/csv' } }, 7000).then(r => r.ok ? r.text() : null),
@@ -558,7 +560,9 @@ async function fetchPolicyRatesData() {
         prFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_G20_PRICES@DF_G20_PRICES,/USA+JPN+KOR.M.N.CPI.PA._T.N.GY?startPeriod=${cpiStartMonth}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
         prFetchWithTimeout(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS&cosd=${fredStartStr}`, { headers: { ...ua, Accept: 'text/csv' } }, 7000).then(r => r.ok ? r.text() : null),
         prFetchWithTimeout(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/D.JP+KR?startPeriod=${startStr}&detail=dataonly&format=csv`, { headers: { ...ua, Accept: 'text/csv' } }, 5000).then(r => r.ok ? r.text() : null),
-        prFetchWithTimeout(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_LONG_CPI/1.0/M.US+JP+KR.771?startPeriod=${cpiStartMonth}&detail=dataonly&format=csv`, { headers: { ...ua, Accept: 'text/csv' } }, 5000).then(r => r.ok ? r.text() : null)
+        prFetchWithTimeout(`https://stats.bis.org/api/v2/data/dataflow/BIS/WS_LONG_CPI/1.0/M.US+JP+KR.771?startPeriod=${cpiStartMonth}&detail=dataonly&format=csv`, { headers: { ...ua, Accept: 'text/csv' } }, 5000).then(r => r.ok ? r.text() : null),
+        prFetchWithTimeout('https://api.stock.naver.com/marketindex/bond/KR30YT=RR', { headers: ua }, 7000).then(r => r.ok ? r.json() : null),
+        prFetchWithTimeout('https://m.stock.naver.com/front-api/chart/pricesByPeriod?reutersCode=KR30YT%3DRR&category=bond&chartInfoType=governmentBond&scriptChartType=areaYearFive', { headers: ua }, 8000).then(r => r.ok ? r.json() : null)
     ]);
 
     const history = { US: [], JP: [], KR: [] };
@@ -748,6 +752,55 @@ async function fetchPolicyRatesData() {
         }
     });
 
+    // 5) 한국 국채 30년 (네이버 증권 KR30YT=RR 실시간 + 5년 시계열)
+    let kr30y = null;
+    let kr30yHistory = [];
+    if (naverKr30yChartRes.status === 'fulfilled' && Array.isArray(naverKr30yChartRes.value?.result?.priceInfos)) {
+        kr30yHistory = naverKr30yChartRes.value.result.priceInfos
+            .filter(p => p.localDate && p.closePrice != null && !isNaN(Number(p.closePrice)))
+            .map(p => {
+                const ds = String(p.localDate).slice(0, 8);
+                const cVal = Number(p.closePrice);
+                return {
+                    date: `${ds.slice(0, 4)}-${ds.slice(4, 6)}-${ds.slice(6, 8)}`,
+                    dateStr: ds,
+                    value: cVal,
+                    open: p.openPrice != null ? Number(p.openPrice) : cVal,
+                    high: p.highPrice != null ? Number(p.highPrice) : cVal,
+                    low: p.lowPrice != null ? Number(p.lowPrice) : cVal,
+                    close: cVal
+                };
+            })
+            .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+    }
+    if (naverKr30yQuoteRes.status === 'fulfilled' && naverKr30yQuoteRes.value && naverKr30yQuoteRes.value.closePrice != null) {
+        const q = naverKr30yQuoteRes.value;
+        const rawVal = parseFloat(String(q.closePrice).replace(/,/g, ''));
+        const chgVal = parseFloat(String(q.fluctuations || '0').replace(/[,+]/g, ''));
+        const pctVal = parseFloat(String(q.fluctuationsRatio || '0').replace(/[,%+]/g, ''));
+        if (!isNaN(rawVal) && rawVal > 0) {
+            const effDate = q.localTradedAt ? String(q.localTradedAt).slice(0, 10) : todayKstStr;
+            const effDateStr = effDate.replace(/-/g, '');
+            kr30y = {
+                label: '한국 국채 30년',
+                valText: `${rawVal.toFixed(2)}%`,
+                rawVal,
+                chgVal: isNaN(chgVal) ? 0 : chgVal,
+                changeNum: isNaN(chgVal) ? 0 : chgVal,
+                pctVal: isNaN(pctVal) ? 0 : pctVal,
+                effectiveDate: effDate
+            };
+            sources.kr30y = 'Naver KR30YT=RR';
+            const lastPt = kr30yHistory[kr30yHistory.length - 1];
+            if (!lastPt || lastPt.dateStr < effDateStr) {
+                kr30yHistory.push({ date: effDate, dateStr: effDateStr, value: rawVal, open: rawVal, high: rawVal, low: rawVal, close: rawVal });
+            } else if (lastPt.dateStr === effDateStr) {
+                lastPt.value = rawVal;
+                lastPt.close = rawVal;
+            }
+        }
+    }
+
     if (prLastGoodData) {
         ['US', 'JP', 'KR'].forEach(c => {
             if (!rates[c] && prLastGoodData.rates?.[c]) {
@@ -759,9 +812,13 @@ async function fetchPolicyRatesData() {
                 cpiHistory[c] = prLastGoodData.cpiHistory?.[c] || [];
             }
         });
+        if (!kr30y && prLastGoodData.kr30y) {
+            kr30y = prLastGoodData.kr30y;
+            kr30yHistory = prLastGoodData.kr30yHistory || [];
+        }
     }
 
-    const payload = { ok: true, updatedAt: new Date().toISOString(), sources, rates, history, cpi, cpiHistory };
+    const payload = { ok: true, updatedAt: new Date().toISOString(), sources, rates, history, cpi, cpiHistory, kr30y, kr30yHistory };
     if (['US', 'JP', 'KR'].every(c => !!rates[c] && !!cpi[c])) {
         prLastGoodData = payload;
         prMemoryCache = { data: payload, expiresAt: Date.now() + 30 * 60 * 1000 };
