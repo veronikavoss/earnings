@@ -997,15 +997,45 @@ async function fetchCountryMacroData() {
     const targetAnnualYear = nowYear - 1;
     const startQuarterPeriod = `${nowYear - 2}-Q1`;
 
-    const [imfGdpRes, imfGrowthRes, imfDebtRes, wbGniRes, wbRealGdpRes, wbNomLcuRes, oecdQnaRes] = await Promise.allSettled([
-        cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDPD', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q..${CM_OECD_LIST}...B1GQ......G1+GY.?startPeriod=${startQuarterPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null)
+    // 1차 배치(6개 동시 연결 준수): World Bank Data360 (IMF_WEO 3종 + WB_WDI 3종)
+    const [d360GdpRes, d360GrowthRes, d360DebtRes, wbGniRes, wbRealGdpRes, wbNomLcuRes] = await Promise.allSettled([
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_NGDPD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_NGDP_RPCH&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_GGXWDG_NGDP&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null)
     ]);
+
+    const parseD360ImfMap = (res, scaleDiv = 1) => {
+        if (res.status !== 'fulfilled' || !Array.isArray(res.value?.value)) return null;
+        const map = {};
+        for (const r of res.value.value) {
+            const c = r.REF_AREA;
+            const y = String(r.TIME_PERIOD || '');
+            const v = Number(r.OBS_VALUE);
+            if (!CM_CODES_SET.has(c) || !y || isNaN(v)) continue;
+            if (!map[c]) map[c] = {};
+            map[c][y] = v / scaleDiv;
+        }
+        return Object.keys(map).length > 30 ? map : null;
+    };
+
+    let imfGdp = parseD360ImfMap(d360GdpRes, 1e9);
+    let imfGrowth = parseD360ImfMap(d360GrowthRes, 1);
+    let imfDebt = parseD360ImfMap(d360DebtRes, 1);
+
+    // 2차 배치: OECD QNA + (Data360 IMF 실패 시에만) IMF DataMapper 폴백
+    const [oecdQnaRes, fbImfGdpRes, fbImfGrowthRes, fbImfDebtRes] = await Promise.allSettled([
+        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q..${CM_OECD_LIST}...B1GQ......G1+GY.?startPeriod=${startQuarterPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
+        !imfGdp ? cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDPD', { headers: { ...ua, Accept: 'application/json' } }, 5500).then(r => r.ok ? r.json() : null) : Promise.resolve(null),
+        !imfGrowth ? cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH', { headers: { ...ua, Accept: 'application/json' } }, 5500).then(r => r.ok ? r.json() : null) : Promise.resolve(null),
+        !imfDebt ? cmFetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP', { headers: { ...ua, Accept: 'application/json' } }, 5500).then(r => r.ok ? r.json() : null) : Promise.resolve(null)
+    ]);
+
+    if (!imfGdp && fbImfGdpRes.status === 'fulfilled') imfGdp = fbImfGdpRes.value?.values?.NGDPD || null;
+    if (!imfGrowth && fbImfGrowthRes.status === 'fulfilled') imfGrowth = fbImfGrowthRes.value?.values?.NGDP_RPCH || null;
+    if (!imfDebt && fbImfDebtRes.status === 'fulfilled') imfDebt = fbImfDebtRes.value?.values?.GGXWDG_NGDP || null;
 
     let g20Xml = null;
     try {
@@ -1032,10 +1062,6 @@ async function fetchCountryMacroData() {
     } catch (_) {
         nomQnaXml = null;
     }
-
-    const imfGdp = imfGdpRes.status === 'fulfilled' ? imfGdpRes.value?.values?.NGDPD : null;
-    const imfGrowth = imfGrowthRes.status === 'fulfilled' ? imfGrowthRes.value?.values?.NGDP_RPCH : null;
-    const imfDebt = imfDebtRes.status === 'fulfilled' ? imfDebtRes.value?.values?.GGXWDG_NGDP : null;
 
     const wbGniMap = {};
     if (wbGniRes.status === 'fulfilled' && Array.isArray(wbGniRes.value?.value)) {
@@ -1331,36 +1357,30 @@ async function chFetchFredQuarterMap(seriesId, ua, cosd) {
 }
 
 async function chFetchImfWeoBundle(code, ua, minAnnualYear, maxAnnualYear) {
+    // 1순위: World Bank Data360 IMF_WEO 단일 멀티지표 요청 (IMF 공식 최신판 100% 동일, 표와 단일 소스 일치, Cloudflare Workers 차단 없음)
     const result = { gdpNominal: [], annualRealGrowth: [], debtToGdp: [] };
     try {
-        const seriesIds = [
-            `IMF/WEO:latest/${code}.NGDPD.us_dollars`,
-            `IMF/WEO:latest/${code}.NGDP_RPCH.pcent_change`,
-            `IMF/WEO:latest/${code}.GGXWDG_NGDP.pcent_gdp`
-        ].join(',');
-        const res = await cmFetchWithTimeout(`https://api.db.nomics.world/v22/series?observations=1&series_ids=${encodeURIComponent(seriesIds)}`, { headers: { ...ua, Accept: 'application/json' } }, 7500);
+        const url = `https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_NGDPD,IMF_WEO_NGDP_RPCH,IMF_WEO_GGXWDG_NGDP&REF_AREA=${encodeURIComponent(code)}&timePeriodFrom=${minAnnualYear}&timePeriodTo=${maxAnnualYear}`;
+        const res = await cmFetchWithTimeout(url, { headers: { ...ua, Accept: 'application/json' } }, 8500);
         if (res.ok) {
             const json = await res.json();
-            const docs = json?.series?.docs || [];
-            for (const doc of docs) {
-                const sc = String(doc.series_code || '');
-                const periods = doc.period || [];
-                const values = doc.value || [];
-                const targetKey = sc.includes('.NGDPD.') ? 'gdpNominal'
-                    : sc.includes('.NGDP_RPCH.') ? 'annualRealGrowth'
-                    : sc.includes('.GGXWDG_NGDP.') ? 'debtToGdp' : null;
-                if (!targetKey) continue;
-                const decimals = targetKey === 'annualRealGrowth' ? 2 : 1;
-                const list = [];
-                for (let i = 0; i < periods.length; i++) {
-                    const y = Number(periods[i]);
-                    const v = Number(values[i]);
-                    if (!isNaN(y) && !isNaN(v) && values[i] !== 'NA' && values[i] != null && y >= minAnnualYear && y <= maxAnnualYear) {
-                        list.push({ year: y, value: Number(v.toFixed(decimals)) });
-                    }
+            const maps = { gdpNominal: new Map(), annualRealGrowth: new Map(), debtToGdp: new Map() };
+            for (const row of (json?.value || [])) {
+                const y = Number(row.TIME_PERIOD);
+                const v = Number(row.OBS_VALUE);
+                if (isNaN(y) || isNaN(v) || row.OBS_VALUE === '' || row.OBS_VALUE == null || y < minAnnualYear || y > maxAnnualYear) continue;
+                if (row.INDICATOR === 'IMF_WEO_NGDPD') {
+                    maps.gdpNominal.set(y, Number((v / 1e9).toFixed(1)));
+                } else if (row.INDICATOR === 'IMF_WEO_NGDP_RPCH') {
+                    maps.annualRealGrowth.set(y, Number(v.toFixed(2)));
+                } else if (row.INDICATOR === 'IMF_WEO_GGXWDG_NGDP') {
+                    maps.debtToGdp.set(y, Number(v.toFixed(1)));
                 }
-                list.sort((a, b) => a.year - b.year);
-                if (list.length > 0) result[targetKey] = list;
+            }
+            for (const k of Object.keys(maps)) {
+                if (maps[k].size > 0) {
+                    result[k] = [...maps[k].entries()].sort((a, b) => a[0] - b[0]).map(([year, value]) => ({ year, value }));
+                }
             }
         }
     } catch (_) {}
@@ -1485,19 +1505,15 @@ async function fetchCountryHistoryData(rawCode) {
         ? 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20'
         : 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD';
 
-    // Cloudflare Workers 동시 연결 제한(6개) 준수: 1차 배치 6개
+    // Cloudflare Workers 동시 연결 제한(6개) 준수: 1차 배치 단 4개(Data360 IMF_WEO 1 + Data360 WB_WDI 1 + FRED 분기 2)
     const [
         imfBundleRes,
-        wbGniRes,
-        wbRealGdpRes,
-        wbNomLcuRes,
+        wbBundleRes,
         fredRealLvlRes,
         fredNomLvlRes
     ] = await Promise.allSettled([
         chFetchImfWeoBundle(code, ua, minAnnualYear, maxAnnualYear),
-        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }, 8000).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }, 8000).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }, 8000).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD,WB_WDI_NY_GDP_MKTP_KD,WB_WDI_NY_GDP_MKTP_CN&REF_AREA=${encodeURIComponent(code)}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
         chFetchFredQuarterMap(fredCfg.realLevel || fredCfg.realQoq || fredCfg.realNsaLevel, ua, fredCosd),
         chFetchFredQuarterMap(fredCfg.nomLevel || fredCfg.nomNsaLevel, ua, fredCosd)
     ]);
@@ -1535,32 +1551,30 @@ async function fetchCountryHistoryData(rawCode) {
     const annualRealGrowth = imfBundle.annualRealGrowth || [];
     const debtToGdp = imfBundle.debtToGdp || [];
 
-    const extractWb = (res, transform) => {
-        if (res.status !== 'fulfilled' || !Array.isArray(res.value?.value)) return [];
-        const map = new Map();
-        for (const r of res.value.value) {
+    const gniMap = new Map();
+    const realGdpMap = new Map();
+    const lcu = {};
+    if (wbBundleRes.status === 'fulfilled' && Array.isArray(wbBundleRes.value?.value)) {
+        for (const r of wbBundleRes.value.value) {
             const y = Number(r.TIME_PERIOD);
             const v = Number(r.OBS_VALUE);
-            if (!isNaN(y) && !isNaN(v) && y >= minAnnualYear && y <= maxAnnualYear) map.set(y, transform(v));
+            if (isNaN(y) || isNaN(v) || r.OBS_VALUE === '' || r.OBS_VALUE == null) continue;
+            if (r.INDICATOR === 'WB_WDI_NY_GNP_PCAP_CD' && y >= minAnnualYear && y <= maxAnnualYear) {
+                gniMap.set(y, Math.round(v));
+            } else if (r.INDICATOR === 'WB_WDI_NY_GDP_MKTP_KD' && y >= minAnnualYear && y <= maxAnnualYear) {
+                realGdpMap.set(y, Number((v / 1e9).toFixed(1)));
+            } else if (r.INDICATOR === 'WB_WDI_NY_GDP_MKTP_CN' && v > 0) {
+                lcu[y] = v;
+            }
         }
-        return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([year, value]) => ({ year, value }));
-    };
-
-    const gniPerCapita = extractWb(wbGniRes, v => Math.round(v));
-    const gdpReal = extractWb(wbRealGdpRes, v => Number((v / 1e9).toFixed(1)));
+    }
+    const gniPerCapita = [...gniMap.entries()].sort((a, b) => a[0] - b[0]).map(([year, value]) => ({ year, value }));
+    const gdpReal = [...realGdpMap.entries()].sort((a, b) => a[0] - b[0]).map(([year, value]) => ({ year, value }));
 
     const annualNominalGrowth = [];
-    if (wbNomLcuRes.status === 'fulfilled' && Array.isArray(wbNomLcuRes.value?.value)) {
-        const lcu = {};
-        for (const r of wbNomLcuRes.value.value) {
-            const y = Number(r.TIME_PERIOD);
-            const v = Number(r.OBS_VALUE);
-            if (!isNaN(y) && !isNaN(v) && v > 0) lcu[y] = v;
-        }
-        for (let y = minAnnualYear; y <= maxAnnualYear; y++) {
-            if (lcu[y] > 0 && lcu[y - 1] > 0) {
-                annualNominalGrowth.push({ year: y, value: Number((((lcu[y] / lcu[y - 1]) - 1) * 100).toFixed(2)) });
-            }
+    for (let y = minAnnualYear; y <= maxAnnualYear; y++) {
+        if (lcu[y] > 0 && lcu[y - 1] > 0) {
+            annualNominalGrowth.push({ year: y, value: Number((((lcu[y] / lcu[y - 1]) - 1) * 100).toFixed(2)) });
         }
     }
 

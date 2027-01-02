@@ -4101,7 +4101,7 @@
         async function fetchCountryMacroTable() {
             const periodBadge = document.getElementById('cmPeriodBadge');
             const tbody = document.getElementById('cmTableBody');
-            const endpoints = ['/api/country-macro?v=4', 'https://earnings.bad-none.workers.dev/api/country-macro?v=4'];
+            const endpoints = ['/api/country-macro?v=5', 'https://earnings.bad-none.workers.dev/api/country-macro?v=5'];
 
             let loaded = null;
             for (const url of endpoints) {
@@ -4513,8 +4513,8 @@
             }
             const promise = (async () => {
                 const endpoints = [
-                    `/api/country-history?code=${encodeURIComponent(code)}&v=3`,
-                    `https://earnings.bad-none.workers.dev/api/country-history?code=${encodeURIComponent(code)}&v=3`
+                    `/api/country-history?code=${encodeURIComponent(code)}&v=5`,
+                    `https://earnings.bad-none.workers.dev/api/country-history?code=${encodeURIComponent(code)}&v=5`
                 ];
                 for (const url of endpoints) {
                     try {
@@ -4543,10 +4543,10 @@
             const c = getCmCountryByCode(code);
             if (!c) return [];
             const mapByKey = {
-                quarterlyRealQoq: c.quarterlyQoq,
-                quarterlyRealYoy: c.quarterlyYoy,
-                quarterlyNominalQoq: c.quarterlyNominalQoq,
-                quarterlyNominalYoy: c.quarterlyNominalYoy
+                quarterlyRealQoq: c.quartersQoq,
+                quarterlyRealYoy: c.quarters,
+                quarterlyNominalQoq: c.quartersNominalQoq,
+                quarterlyNominalYoy: c.quartersNominalYoy
             };
             const qObj = mapByKey[seriesKey];
             if (!qObj || typeof qObj !== 'object') return [];
@@ -4558,9 +4558,34 @@
 
         function getCmSeriesList(histData, meta) {
             const fromApi = histData?.series?.[meta.seriesKey] || [];
-            if (fromApi.length > 0) return fromApi;
             if (meta.isQuarterly) {
-                return getCmTableQuarterlyFallback(cmPopState.code, meta.seriesKey);
+                const tableQ = getCmTableQuarterlyFallback(cmPopState.code, meta.seriesKey);
+                if (fromApi.length === 0) return tableQ;
+                if (tableQ.length === 0) return fromApi;
+                // 표의 최신 4분기 값과 그래프의 동일 분기 값을 정확히 동기화
+                const merged = new Map();
+                for (const pt of fromApi) merged.set(pt.period, pt.value);
+                for (const pt of tableQ) merged.set(pt.period, pt.value);
+                return [...merged.entries()]
+                    .sort((a, b) => a[0].localeCompare(b[0]))
+                    .slice(-80)
+                    .map(([period, value]) => ({ period, value }));
+            }
+            if (fromApi.length > 0) return fromApi;
+            // 연간 시계열 로딩 실패 시에도 표의 최신 값 1개라도 안전하게 보완
+            const c = getCmCountryByCode(cmPopState.code);
+            if (!c) return [];
+            if (meta.seriesKey === 'debtToGdp' && c.debtToGdp != null) {
+                return [{ year: c.debtYear || cmState.data?.annualYear || 2026, value: Number(c.debtToGdp) }];
+            }
+            if (meta.seriesKey === 'gdpNominal' && c.gdpBillions != null) {
+                return [{ year: c.gdpYear || cmState.data?.annualYear || 2026, value: Number(c.gdpBillions) }];
+            }
+            if (meta.seriesKey === 'gdpReal' && c.realGdpBillions != null) {
+                return [{ year: c.realGdpYear || cmState.data?.realGdpYear || 2025, value: Number(c.realGdpBillions) }];
+            }
+            if (meta.seriesKey === 'gniPerCapita' && c.gniPerCapita != null) {
+                return [{ year: c.gniYear || cmState.data?.gniYear || 2025, value: Number(c.gniPerCapita) }];
             }
             return [];
         }

@@ -154,15 +154,46 @@ export async function fetchCountryMacroData() {
     const targetAnnualYear = nowYear - 1;
     const startQuarterPeriod = `${nowYear - 2}-Q1`;
 
-    const [imfGdpRes, imfGrowthRes, imfDebtRes, wbGniRes, wbRealGdpRes, wbNomLcuRes, oecdQnaRes] = await Promise.allSettled([
-        fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDPD', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
-        fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
-        fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP', { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
-        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        fetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q..${OECD_CODE_LIST}...B1GQ......G1+GY.?startPeriod=${startQuarterPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null)
+    // 1차 배치(최대 6개 동시 연결 준수): World Bank Data360 (IMF_WEO 3종 + WB_WDI 3종)
+    // Data360 IMF_WEO는 IMF 공식 최신 WEO와 100% 동일하며 Cloudflare Workers에서도 차단 없이 초고속 응답
+    const [d360GdpRes, d360GrowthRes, d360DebtRes, wbGniRes, wbRealGdpRes, wbNomLcuRes] = await Promise.allSettled([
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_NGDPD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_NGDP_RPCH&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=IMF_WEO&INDICATOR=IMF_WEO_GGXWDG_NGDP&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null),
+        fetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&timePeriodFrom=${nowYear - 3}&timePeriodTo=${nowYear}`, { headers: ua }, 8500).then(r => r.ok ? r.json() : null)
     ]);
+
+    const parseD360ImfMap = (res, scaleDiv = 1) => {
+        if (res.status !== 'fulfilled' || !Array.isArray(res.value?.value)) return null;
+        const map = {};
+        for (const r of res.value.value) {
+            const c = r.REF_AREA;
+            const y = String(r.TIME_PERIOD || '');
+            const v = Number(r.OBS_VALUE);
+            if (!COUNTRY_CODES_SET.has(c) || !y || isNaN(v)) continue;
+            if (!map[c]) map[c] = {};
+            map[c][y] = v / scaleDiv;
+        }
+        return Object.keys(map).length > 30 ? map : null;
+    };
+
+    let imfGdp = parseD360ImfMap(d360GdpRes, 1e9);
+    let imfGrowth = parseD360ImfMap(d360GrowthRes, 1);
+    let imfDebt = parseD360ImfMap(d360DebtRes, 1);
+
+    // 2차 배치: OECD QNA + (Data360 IMF 실패 시에만) IMF DataMapper 폴백
+    const [oecdQnaRes, fbImfGdpRes, fbImfGrowthRes, fbImfDebtRes] = await Promise.allSettled([
+        fetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD,/Q..${OECD_CODE_LIST}...B1GQ......G1+GY.?startPeriod=${startQuarterPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
+        !imfGdp ? fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDPD', { headers: { ...ua, Accept: 'application/json' } }, 5500).then(r => r.ok ? r.json() : null) : Promise.resolve(null),
+        !imfGrowth ? fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH', { headers: { ...ua, Accept: 'application/json' } }, 5500).then(r => r.ok ? r.json() : null) : Promise.resolve(null),
+        !imfDebt ? fetchWithTimeout('https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP', { headers: { ...ua, Accept: 'application/json' } }, 5500).then(r => r.ok ? r.json() : null) : Promise.resolve(null)
+    ]);
+
+    if (!imfGdp && fbImfGdpRes.status === 'fulfilled') imfGdp = fbImfGdpRes.value?.values?.NGDPD || null;
+    if (!imfGrowth && fbImfGrowthRes.status === 'fulfilled') imfGrowth = fbImfGrowthRes.value?.values?.NGDP_RPCH || null;
+    if (!imfDebt && fbImfDebtRes.status === 'fulfilled') imfDebt = fbImfDebtRes.value?.values?.GGXWDG_NGDP || null;
 
     let g20Xml = null;
     try {
@@ -189,10 +220,6 @@ export async function fetchCountryMacroData() {
     } catch (_) {
         nomQnaXml = null;
     }
-
-    const imfGdp = imfGdpRes.status === 'fulfilled' ? imfGdpRes.value?.values?.NGDPD : null;
-    const imfGrowth = imfGrowthRes.status === 'fulfilled' ? imfGrowthRes.value?.values?.NGDP_RPCH : null;
-    const imfDebt = imfDebtRes.status === 'fulfilled' ? imfDebtRes.value?.values?.GGXWDG_NGDP : null;
 
     const wbGniMap = {};
     if (wbGniRes.status === 'fulfilled' && Array.isArray(wbGniRes.value?.value)) {
