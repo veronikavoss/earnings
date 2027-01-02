@@ -1251,7 +1251,7 @@ async function handleCountryMacroApi() {
     }
 }
 
-// 1-4. 특정 국가 최대 22년 연간 + 5년 분기 시계열 조회 (/api/country-history?code=USA)
+// 1-4. 특정 국가 전 기간 연간(1960~최신) + 최대 20년(80분기) 분기 시계열 조회 (/api/country-history?code=USA)
 const CH_BRICS_SET = new Set(['BRA', 'RUS', 'IND', 'CHN', 'ZAF']);
 const chHistoryCache = new Map();
 
@@ -1265,9 +1265,9 @@ async function fetchCountryHistoryData(rawCode) {
 
     const nowYear = new Date().getFullYear();
     const maxAnnualYear = nowYear - 1;
-    const minAnnualYear = maxAnnualYear - 21;
-    const wbFromYear = minAnnualYear - 1;
-    const qStartPeriod = `${nowYear - 6}-Q1`;
+    const minAnnualYear = 1960;
+    const wbFromYear = 1959;
+    const qStartPeriod = `${nowYear - 21}-Q1`;
     const ua = { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' };
     const oecdDf = CH_BRICS_SET.has(code)
         ? 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20'
@@ -1342,7 +1342,7 @@ async function fetchCountryHistoryData(rawCode) {
         : { GY: {}, G1: {} };
     const mapQuarterObj = (obj) => Object.entries(obj || {})
         .sort((a, b) => a[0].localeCompare(b[0]))
-        .slice(-24)
+        .slice(-80)
         .map(([period, value]) => ({ period, value }));
     const quarterlyRealQoq = mapQuarterObj(qRealParsed.G1[code]);
     const quarterlyRealYoy = mapQuarterObj(qRealParsed.GY[code]);
@@ -1380,8 +1380,8 @@ async function fetchCountryHistoryData(rawCode) {
             debtToGdp,
             quarterlyRealQoq,
             quarterlyRealYoy,
-            quarterlyNominalQoq: quarterlyNominalQoq.slice(-24),
-            quarterlyNominalYoy: quarterlyNominalYoy.slice(-24)
+            quarterlyNominalQoq: quarterlyNominalQoq.slice(-80),
+            quarterlyNominalYoy: quarterlyNominalYoy.slice(-80)
         }
     };
 
@@ -1449,7 +1449,7 @@ export default {
             return handleCountryMacroApi();
         }
 
-        // 1-4. /api/country-history 요청 처리 (국가별 최대 22년 연간 + 5년 분기 시계열)
+        // 1-4. /api/country-history 요청 처리 (국가별 전 기간 연간 + 최대 20년 분기 시계열)
         if (url.pathname === '/api/country-history') {
             return handleCountryHistoryApi(request);
         }

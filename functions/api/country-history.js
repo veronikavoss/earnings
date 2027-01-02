@@ -1,5 +1,5 @@
 // Cloudflare Pages Functions - /api/country-history?code=USA
-// 특정 국가의 최대 22년치 연간(GDP·실질GDP·성장률·1인당 GNI·부채비율) 및 5년치 분기 성장률 시계열 조회 API
+// 특정 국가의 전 기간 연간(1960~최신, 최대 66년) 및 최대 20년(80분기) 분기 성장률 시계열 조회 API
 
 const VALID_COUNTRY_CODES = new Set([
     'USA','CHN','DEU','JPN','GBR','IND','FRA','RUS','ITA','CAN','BRA','ESP','KOR','AUS','MEX',
@@ -88,9 +88,9 @@ export async function fetchCountryHistoryData(rawCode) {
 
     const nowYear = new Date().getFullYear();
     const maxAnnualYear = nowYear - 1;
-    const minAnnualYear = maxAnnualYear - 21; // 최대 22년치 (명목 성장률 계산 위해 1년 더 조회)
-    const wbFromYear = minAnnualYear - 1;
-    const qStartPeriod = `${nowYear - 6}-Q1`;
+    const minAnnualYear = 1960; // 원본 API 전 기간 (IMF 1980~, World Bank 1960~)
+    const wbFromYear = 1959;
+    const qStartPeriod = `${nowYear - 21}-Q1`; // 최대 20년(80분기) + 전년비/전기비 계산용 버퍼 1년
     const ua = { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' };
     const oecdDf = BRICS_SET.has(code)
         ? 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20'
@@ -169,7 +169,7 @@ export async function fetchCountryHistoryData(rawCode) {
         : { GY: {}, G1: {} };
     const mapQuarterObj = (obj) => Object.entries(obj)
         .sort((a, b) => a[0].localeCompare(b[0]))
-        .slice(-24)
+        .slice(-80)
         .map(([period, value]) => ({ period, value }));
     const quarterlyRealQoq = mapQuarterObj(qRealParsed.G1);
     const quarterlyRealYoy = mapQuarterObj(qRealParsed.GY);
@@ -206,8 +206,8 @@ export async function fetchCountryHistoryData(rawCode) {
             debtToGdp,
             quarterlyRealQoq,
             quarterlyRealYoy,
-            quarterlyNominalQoq: quarterlyNominalQoq.slice(-24),
-            quarterlyNominalYoy: quarterlyNominalYoy.slice(-24)
+            quarterlyNominalQoq: quarterlyNominalQoq.slice(-80),
+            quarterlyNominalYoy: quarterlyNominalYoy.slice(-80)
         }
     };
 
