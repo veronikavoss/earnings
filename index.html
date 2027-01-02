@@ -85,6 +85,17 @@
             background-color: rgba(219, 234, 254, 0.55);
             color: #1d4ed8;
         }
+        .cm-chart-cell {
+            cursor: pointer;
+            transition: background-color 0.12s ease;
+        }
+        .cm-chart-cell:hover {
+            background-color: rgba(219, 234, 254, 0.65);
+        }
+        .cm-chart-cell.cm-cell-active {
+            background-color: rgba(191, 219, 254, 0.75);
+            box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.5);
+        }
     </style>
 </head>
 <body class="bg-gray-100 min-h-screen font-sans py-4 sm:py-6 px-2 sm:px-6 lg:px-8">
@@ -192,15 +203,71 @@
 
                     <!-- 펼치기/접기 및 출처 푸터 -->
                     <div class="px-3 py-2 sm:px-4 bg-gray-50/90 border-t border-gray-200/80 flex flex-col sm:flex-row items-center justify-between gap-2">
-                        <div id="cmSourceInfo" class="text-[10px] sm:text-[11px] text-gray-500 text-center sm:text-left">
-                            출처: IMF WEO · World Bank · OECD QNA (분기 성장률 전년동기대비 YoY)
+                        <div class="flex flex-col gap-0.5 text-center sm:text-left">
+                            <div id="cmSourceInfo" class="text-[10px] sm:text-[11px] text-gray-500">
+                                출처: IMF WEO · World Bank · OECD QNA (분기 성장률 전년동기대비 YoY)
+                            </div>
+                            <div class="text-[10px] text-blue-600/80">
+                                💡 표의 수치에 마우스를 올리거나 클릭하면 10년 추이 막대 차트를 볼 수 있습니다.
+                            </div>
                         </div>
-                        <button type="button" id="cmToggleExpandBtn" class="hidden inline-flex items-center gap-1 px-3 py-1 rounded-md text-xs font-semibold text-blue-600 bg-white hover:bg-blue-50 border border-blue-200/90 shadow-xs transition-colors cursor-pointer">
+                        <button type="button" id="cmToggleExpandBtn" class="hidden inline-flex items-center gap-1 px-3 py-1 rounded-md text-xs font-semibold text-blue-600 bg-white hover:bg-blue-50 border border-blue-200/90 shadow-xs transition-colors cursor-pointer shrink-0">
                             <span id="cmToggleExpandText">전체 43개국 보기</span>
                             <svg id="cmToggleExpandIcon" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                             </svg>
                         </button>
+                    </div>
+                </div>
+
+                <!-- 주요국 경제 데이터 셀 호버/클릭 막대 차트 모달 팝업 -->
+                <div id="cmChartPopover" role="dialog" aria-label="국가 경제 지표 막대 차트"
+                     class="hidden fixed z-[60] w-[352px] sm:w-[436px] max-w-[calc(100vw-16px)] bg-white border border-slate-300 rounded-xl shadow-2xl p-3.5 sm:p-4 transition-opacity duration-150">
+                    <!-- 상단 헤더: 국기 + 국가명·지표 + 닫기 버튼 -->
+                    <div class="flex items-start justify-between gap-2 mb-1.5">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <span id="cmPopFlag" class="inline-flex items-center shrink-0"></span>
+                            <span id="cmPopTitle" class="text-xs sm:text-sm font-bold text-slate-900 truncate">-</span>
+                        </div>
+                        <button type="button" id="cmPopCloseBtn" title="차트 닫기 (ESC)" aria-label="차트 닫기"
+                                class="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md w-6 h-6 inline-flex items-center justify-center text-base leading-none transition-colors cursor-pointer shrink-0">&times;</button>
+                    </div>
+                    <!-- 최신 값 + 기간 변화 요약 -->
+                    <div class="flex items-baseline justify-between gap-2 mb-2.5">
+                        <div class="flex items-baseline gap-2 min-w-0">
+                            <span id="cmPopLatestVal" class="text-lg sm:text-xl font-extrabold text-slate-900 font-mono tracking-tight">-</span>
+                            <span id="cmPopChangeBadge" class="text-[11px] sm:text-xs font-semibold text-slate-500 whitespace-nowrap"></span>
+                        </div>
+                        <span id="cmPopRangeLabel" class="text-[10px] sm:text-[11px] text-slate-400 font-mono shrink-0"></span>
+                    </div>
+                    <!-- 연도(기간) 조절 컨트롤: 프리셋 + 미세 스텝퍼 -->
+                    <div class="flex items-center justify-between gap-2 mb-2.5">
+                        <div id="cmPopPresetBtns" class="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200 text-[10.5px] sm:text-[11px] font-medium"></div>
+                        <div class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-0.5 text-[11px]">
+                            <button type="button" id="cmPopYearMinus" title="기간 줄이기" aria-label="기간 줄이기"
+                                    class="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-white hover:text-blue-600 text-slate-600 font-bold transition-colors cursor-pointer">&minus;</button>
+                            <span id="cmPopYearDisplay" class="font-mono font-bold text-slate-700 min-w-[34px] text-center">10년</span>
+                            <button type="button" id="cmPopYearPlus" title="기간 늘리기" aria-label="기간 늘리기"
+                                    class="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-white hover:text-blue-600 text-slate-600 font-bold transition-colors cursor-pointer">+</button>
+                        </div>
+                    </div>
+                    <!-- 막대 차트 캔버스 영역 -->
+                    <div class="relative w-full h-[180px] sm:h-[195px] bg-slate-50/50 rounded-lg border border-slate-100 p-1.5">
+                        <div id="cmPopLoader" class="hidden absolute inset-0 flex items-center justify-center bg-white/80 rounded-lg z-10">
+                            <div class="flex items-center gap-2 text-xs text-slate-500">
+                                <span class="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin inline-block"></span>
+                                <span>시계열 불러오는 중...</span>
+                            </div>
+                        </div>
+                        <div id="cmPopEmpty" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-400">
+                            표시할 시계열 데이터가 없습니다.
+                        </div>
+                        <canvas id="cmBarChartCanvas"></canvas>
+                    </div>
+                    <!-- 하단 통계 요약 (최저 / 최고 / 출처) -->
+                    <div class="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-500">
+                        <span id="cmPopStats" class="truncate">-</span>
+                        <span id="cmPopSource" class="text-slate-400 shrink-0">-</span>
                     </div>
                 </div>
             </div>
@@ -1318,6 +1385,7 @@
             const compactEl = document.getElementById('macroCompactView');
             if (!expandedEl || !compactEl) return;
             if (isCompact) {
+                if (typeof closeCmChartPopover === 'function') closeCmChartPopover();
                 expandedEl.classList.add('hidden');
                 compactEl.classList.remove('hidden');
                 updateCurrentFxDisplay(true);
@@ -4026,6 +4094,7 @@
                 });
             }
 
+            initCmChartPopover();
             fetchCountryMacroTable();
         }
 
@@ -4227,7 +4296,7 @@
                 const quarterCells = quarters.map(q => {
                     const val = qMap ? qMap[q] : null;
                     const modeTag = `${modeWord} ${isQoq ? '전기비(QoQ)' : '전년동기비(YoY)'}`;
-                    return `<td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(val, `${c.name} ${formatQuarterShort(q)} ${modeTag}`, isQoq)}</td>`;
+                    return `<td class="cm-chart-cell px-2 sm:px-2.5 py-2" data-cm-code="${c.code}" data-cm-metric="quarterly" data-cm-quarter="${q}">${formatGrowthHtml(val, `${c.name} ${formatQuarterShort(q)} ${modeTag}`, isQoq)}</td>`;
                 }).join('');
 
                 const iso2 = CM_ISO2_MAP[c.code];
@@ -4244,11 +4313,11 @@
                                 <span class="${nameWeight}">${c.name}</span>${bricsBadge}
                             </div>
                         </td>
-                        <td class="px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" title="${formatCountryGdpTitle(c)}">${formatCountryGdp(getCmGdpBillions(c))}</td>
-                        <td class="px-2 sm:px-2.5 py-2">${formatGrowthHtml(getCmAnnualGrowth(c), `${c.name} ${c.annualYear}년 연간 ${modeWord} 성장률`)}</td>
+                        <td class="cm-chart-cell px-2 sm:px-2.5 py-2 font-mono font-semibold text-gray-900" data-cm-code="${c.code}" data-cm-metric="gdp" title="${formatCountryGdpTitle(c)}">${formatCountryGdp(getCmGdpBillions(c))}</td>
+                        <td class="cm-chart-cell px-2 sm:px-2.5 py-2" data-cm-code="${c.code}" data-cm-metric="annualGrowth">${formatGrowthHtml(getCmAnnualGrowth(c), `${c.name} ${c.annualYear}년 연간 ${modeWord} 성장률`)}</td>
                         ${quarterCells}
-                        <td class="px-2 sm:px-2.5 py-2 font-mono text-gray-700" title="${formatGniPerCapitaTitle(c)}">${formatGniPerCapita(c.gniPerCapita)}</td>
-                        <td class="px-2 sm:px-2.5 py-2 font-mono ${c.debtToGdp >= 100 ? 'font-semibold text-gray-900' : 'text-gray-700'}" title="${c.name} ${c.debtYear}년 일반정부 총부채 / GDP">${formatDebtRatio(c.debtToGdp)}</td>
+                        <td class="cm-chart-cell px-2 sm:px-2.5 py-2 font-mono text-gray-700" data-cm-code="${c.code}" data-cm-metric="gniPerCapita" title="${formatGniPerCapitaTitle(c)}">${formatGniPerCapita(c.gniPerCapita)}</td>
+                        <td class="cm-chart-cell px-2 sm:px-2.5 py-2 font-mono ${c.debtToGdp >= 100 ? 'font-semibold text-gray-900' : 'text-gray-700'}" data-cm-code="${c.code}" data-cm-metric="debtToGdp" title="${c.name} ${c.debtYear}년 일반정부 총부채 / GDP">${formatDebtRatio(c.debtToGdp)}</td>
                     </tr>
                 `;
             }).join('');
@@ -4269,6 +4338,552 @@
                     toggleBtn.classList.add('hidden');
                 }
             }
+
+            // 팝오버가 열려 있는 상태에서 토글(통화/실질·명목/QoQ·YoY)이 바뀌면 차트도 즉시 갱신
+            if (cmPopState.isOpen && cmPopState.code && cmPopState.metric) {
+                renderCmBarChart();
+            }
+        }
+
+        // --- 7. 주요국 경제 데이터 셀 호버/클릭 막대 차트 모달 팝업 ---
+        const cmHistoryClientCache = new Map();
+        const cmHistoryPending = new Map();
+        const cmPopState = {
+            isOpen: false,
+            pinned: false,
+            code: null,
+            metric: null,
+            quarter: null,
+            anchorEl: null,
+            annualYears: 10,     // 기본 10년 (3 ~ 20년 조절 가능)
+            quarterYears: 3,     // 분기 기본 3년=12분기 (1 ~ 5년 조절 가능)
+            hoverTimer: null,
+            closeTimer: null,
+            chartInstance: null,
+            renderSeq: 0
+        };
+
+        function initCmChartPopover() {
+            const tbody = document.getElementById('cmTableBody');
+            const popover = document.getElementById('cmChartPopover');
+            const closeBtn = document.getElementById('cmPopCloseBtn');
+            const minusBtn = document.getElementById('cmPopYearMinus');
+            const plusBtn = document.getElementById('cmPopYearPlus');
+            if (!tbody || !popover) return;
+
+            // 테이블 셀 마우스 호버 (이벤트 위임)
+            tbody.addEventListener('mouseover', (e) => {
+                const cell = e.target.closest('.cm-chart-cell');
+                if (!cell) return;
+                clearTimeout(cmPopState.closeTimer);
+                if (cmPopState.isOpen && cmPopState.anchorEl === cell) return;
+                clearTimeout(cmPopState.hoverTimer);
+                const delay = cmPopState.isOpen ? 120 : 220;
+                cmPopState.hoverTimer = setTimeout(() => {
+                    openCmChartPopover(cell, false);
+                }, delay);
+            });
+
+            tbody.addEventListener('mouseout', (e) => {
+                const cell = e.target.closest('.cm-chart-cell');
+                if (!cell) return;
+                clearTimeout(cmPopState.hoverTimer);
+                const related = e.relatedTarget;
+                if (related && (cell.contains(related) || popover.contains(related))) return;
+                if (!cmPopState.pinned) {
+                    scheduleCloseCmChartPopover();
+                }
+            });
+
+            // 셀 클릭 시 즉시 오픈 & 고정 (모바일 터치 / PC 클릭)
+            tbody.addEventListener('click', (e) => {
+                const cell = e.target.closest('.cm-chart-cell');
+                if (!cell) return;
+                e.stopPropagation();
+                clearTimeout(cmPopState.hoverTimer);
+                clearTimeout(cmPopState.closeTimer);
+                openCmChartPopover(cell, true);
+            });
+
+            // 팝오버 위에 마우스가 올라가 있으면 닫힘 취소
+            popover.addEventListener('mouseenter', () => {
+                clearTimeout(cmPopState.closeTimer);
+            });
+            popover.addEventListener('mouseleave', (e) => {
+                if (cmPopState.pinned) return;
+                const related = e.relatedTarget;
+                if (related && cmPopState.anchorEl && cmPopState.anchorEl.contains(related)) return;
+                scheduleCloseCmChartPopover();
+            });
+
+            if (closeBtn) {
+                closeBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    closeCmChartPopover();
+                });
+            }
+
+            // 연도 - / + 미세 조절
+            if (minusBtn) {
+                minusBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    adjustCmPopoverYears(-1);
+                });
+            }
+            if (plusBtn) {
+                plusBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    adjustCmPopoverYears(1);
+                });
+            }
+
+            // 바깥 클릭 / ESC 키로 닫기
+            document.addEventListener('click', (e) => {
+                if (!cmPopState.isOpen) return;
+                if (popover.contains(e.target)) return;
+                if (e.target.closest('.cm-chart-cell')) return;
+                closeCmChartPopover();
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && cmPopState.isOpen) {
+                    closeCmChartPopover();
+                }
+            });
+            window.addEventListener('resize', () => {
+                if (cmPopState.isOpen && cmPopState.anchorEl) {
+                    positionCmChartPopover(cmPopState.anchorEl);
+                }
+            });
+        }
+
+        function scheduleCloseCmChartPopover() {
+            clearTimeout(cmPopState.closeTimer);
+            cmPopState.closeTimer = setTimeout(() => {
+                closeCmChartPopover();
+            }, 260);
+        }
+
+        function closeCmChartPopover() {
+            clearTimeout(cmPopState.hoverTimer);
+            clearTimeout(cmPopState.closeTimer);
+            const popover = document.getElementById('cmChartPopover');
+            if (popover) popover.classList.add('hidden');
+            if (cmPopState.anchorEl) {
+                cmPopState.anchorEl.classList.remove('cm-cell-active');
+            }
+            cmPopState.isOpen = false;
+            cmPopState.pinned = false;
+            cmPopState.anchorEl = null;
+        }
+
+        function positionCmChartPopover(cellEl) {
+            const popover = document.getElementById('cmChartPopover');
+            if (!popover || !cellEl) return;
+            const rect = cellEl.getBoundingClientRect();
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const popW = Math.min(popover.offsetWidth || 420, vw - 16);
+            const popH = popover.offsetHeight || 340;
+            const gap = 10;
+
+            // 기본: 셀 바로 위쪽에 표시 (위 공간 부족 시 아래쪽)
+            let top = rect.top - popH - gap;
+            if (top < 10) {
+                top = rect.bottom + gap;
+            }
+            if (top + popH > vh - 10) {
+                top = Math.max(10, vh - popH - 10);
+            }
+
+            let left = rect.left + (rect.width / 2) - (popW / 2);
+            if (left < 8) left = 8;
+            if (left + popW > vw - 8) left = vw - popW - 8;
+
+            popover.style.top = `${Math.round(top)}px`;
+            popover.style.left = `${Math.round(left)}px`;
+        }
+
+        async function fetchCountryHistorySeries(code) {
+            if (cmHistoryClientCache.has(code)) {
+                return cmHistoryClientCache.get(code);
+            }
+            if (cmHistoryPending.has(code)) {
+                return cmHistoryPending.get(code);
+            }
+            const promise = (async () => {
+                const endpoints = [
+                    `/api/country-history?code=${encodeURIComponent(code)}`,
+                    `https://earnings.bad-none.workers.dev/api/country-history?code=${encodeURIComponent(code)}`
+                ];
+                for (const url of endpoints) {
+                    try {
+                        const res = await fetchWithTimeout(url, { timeout: 12000 });
+                        if (!res.ok) continue;
+                        const json = await res.json();
+                        if (json && json.ok && json.series) {
+                            cmHistoryClientCache.set(code, json);
+                            return json;
+                        }
+                    } catch (_) {}
+                }
+                return null;
+            })();
+            cmHistoryPending.set(code, promise);
+            try {
+                return await promise;
+            } finally {
+                cmHistoryPending.delete(code);
+            }
+        }
+
+        function adjustCmPopoverYears(delta) {
+            if (cmPopState.metric === 'quarterly') {
+                cmPopState.quarterYears = Math.max(1, Math.min(5, cmPopState.quarterYears + delta));
+            } else {
+                cmPopState.annualYears = Math.max(3, Math.min(20, cmPopState.annualYears + delta));
+            }
+            renderCmPopYearControls();
+            renderCmBarChart();
+        }
+
+        function renderCmPopYearControls() {
+            const presetBox = document.getElementById('cmPopPresetBtns');
+            const displayEl = document.getElementById('cmPopYearDisplay');
+            const isQ = cmPopState.metric === 'quarterly';
+            const presets = isQ ? [1, 2, 3, 5] : [5, 10, 15, 20];
+            const current = isQ ? cmPopState.quarterYears : cmPopState.annualYears;
+
+            if (displayEl) {
+                displayEl.textContent = isQ ? `${current}년` : `${current}년`;
+            }
+            if (presetBox) {
+                presetBox.innerHTML = presets.map(y => {
+                    const active = y === current;
+                    const cls = active
+                        ? 'px-2 py-0.5 rounded-md bg-white text-blue-600 shadow-xs font-bold cursor-pointer transition-all'
+                        : 'px-2 py-0.5 rounded-md text-slate-500 hover:text-slate-900 cursor-pointer transition-all';
+                    return `<button type="button" data-cm-pop-years="${y}" class="${cls}">${y}년</button>`;
+                }).join('');
+                presetBox.querySelectorAll('[data-cm-pop-years]').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const val = Number(btn.dataset.cmPopYears);
+                        if (isQ) cmPopState.quarterYears = val;
+                        else cmPopState.annualYears = val;
+                        renderCmPopYearControls();
+                        renderCmBarChart();
+                    });
+                });
+            }
+        }
+
+        async function openCmChartPopover(cellEl, isPinned = false) {
+            const code = cellEl.dataset.cmCode;
+            const metric = cellEl.dataset.cmMetric;
+            const quarter = cellEl.dataset.cmQuarter || null;
+            if (!code || !metric) return;
+
+            if (cmPopState.anchorEl && cmPopState.anchorEl !== cellEl) {
+                cmPopState.anchorEl.classList.remove('cm-cell-active');
+            }
+            cellEl.classList.add('cm-cell-active');
+
+            cmPopState.isOpen = true;
+            cmPopState.pinned = isPinned || cmPopState.pinned;
+            cmPopState.code = code;
+            cmPopState.metric = metric;
+            cmPopState.quarter = quarter;
+            cmPopState.anchorEl = cellEl;
+
+            const popover = document.getElementById('cmChartPopover');
+            const loaderEl = document.getElementById('cmPopLoader');
+            const emptyEl = document.getElementById('cmPopEmpty');
+            if (!popover) return;
+
+            popover.classList.remove('hidden');
+            renderCmPopYearControls();
+            updateCmPopHeaderSkeleton();
+            positionCmChartPopover(cellEl);
+
+            const seq = ++cmPopState.renderSeq;
+            const hasCached = cmHistoryClientCache.has(code);
+            if (!hasCached && loaderEl) loaderEl.classList.remove('hidden');
+            if (emptyEl) emptyEl.classList.add('hidden');
+
+            const histData = await fetchCountryHistorySeries(code);
+            if (seq !== cmPopState.renderSeq || !cmPopState.isOpen) return;
+            if (loaderEl) loaderEl.classList.add('hidden');
+
+            renderCmBarChart(histData);
+            positionCmChartPopover(cellEl);
+        }
+
+        function getCmCountryByCode(code) {
+            return (cmState.data?.countries || []).find(c => c.code === code) || null;
+        }
+
+        function getCmMetricMeta(metric) {
+            const isReal = cmState.gdpMode === 'real';
+            const isKrw = cmState.currency === 'KRW';
+            const isQoq = cmState.qMode === 'qoq';
+            const rate = getCmUsdKrwRate();
+
+            if (metric === 'debtToGdp') {
+                return {
+                    seriesKey: 'debtToGdp',
+                    label: '정부부채 비율 (GDP 대비)',
+                    source: 'IMF WEO',
+                    isGrowth: false,
+                    diffUnit: '%p',
+                    convert: v => v,
+                    formatTick: v => `${v.toFixed(0)}%`,
+                    formatVal: v => `${v.toFixed(1)}%`
+                };
+            }
+            if (metric === 'gdp') {
+                const modeLabel = isReal ? '실질 GDP (2015 불변)' : '명목 GDP';
+                return {
+                    seriesKey: isReal ? 'gdpReal' : 'gdpNominal',
+                    label: isKrw ? `${modeLabel} (원화)` : `${modeLabel} (USD)`,
+                    source: isReal ? 'World Bank WDI' : 'IMF WEO',
+                    isGrowth: false,
+                    diffUnit: '%',
+                    isRatioChange: true,
+                    convert: v => isKrw ? (v * rate) / 1000 : v,
+                    formatTick: v => {
+                        if (isKrw) return `${Math.round(v).toLocaleString('ko-KR')}조`;
+                        return v >= 1000 ? `$${(v / 1000).toFixed(1)}T` : `$${Math.round(v)}B`;
+                    },
+                    formatVal: v => {
+                        if (isKrw) return v >= 100 ? `${Math.round(v).toLocaleString('ko-KR')}조원` : `${v.toFixed(1)}조원`;
+                        return v >= 1000 ? `$${(v / 1000).toFixed(2)}T` : `$${v.toFixed(1)}B`;
+                    }
+                };
+            }
+            if (metric === 'annualGrowth') {
+                return {
+                    seriesKey: isReal ? 'annualRealGrowth' : 'annualNominalGrowth',
+                    label: isReal ? '연간 실질 GDP 성장률' : '연간 명목 GDP 성장률',
+                    source: isReal ? 'IMF WEO' : 'World Bank (자국통화)',
+                    isGrowth: true,
+                    diffUnit: '%p',
+                    convert: v => v,
+                    formatTick: v => `${v.toFixed(1)}%`,
+                    formatVal: v => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+                };
+            }
+            if (metric === 'quarterly') {
+                const key = isReal
+                    ? (isQoq ? 'quarterlyRealQoq' : 'quarterlyRealYoy')
+                    : (isQoq ? 'quarterlyNominalQoq' : 'quarterlyNominalYoy');
+                const label = `${isReal ? '실질' : '명목'} 분기 성장률 (${isQoq ? '전기비 QoQ' : '전년동기비 YoY'})`;
+                return {
+                    seriesKey: key,
+                    label,
+                    source: 'OECD QNA',
+                    isGrowth: true,
+                    isQuarterly: true,
+                    diffUnit: '%p',
+                    convert: v => v,
+                    formatTick: v => `${v.toFixed(1)}%`,
+                    formatVal: v => `${v > 0 ? '+' : ''}${v.toFixed(2)}%`
+                };
+            }
+            // gniPerCapita
+            return {
+                seriesKey: 'gniPerCapita',
+                label: isKrw ? '1인당 GNI (원화)' : '1인당 GNI (USD)',
+                source: 'World Bank Atlas',
+                isGrowth: false,
+                diffUnit: '%',
+                isRatioChange: true,
+                convert: v => isKrw ? (v * rate) / 10000 : v,
+                formatTick: v => isKrw ? `${Math.round(v).toLocaleString('ko-KR')}만` : `$${Math.round(v / 1000)}k`,
+                formatVal: v => isKrw ? `${Math.round(v).toLocaleString('ko-KR')}만원` : `$${Math.round(v).toLocaleString('en-US')}`
+            };
+        }
+
+        function updateCmPopHeaderSkeleton() {
+            const c = getCmCountryByCode(cmPopState.code);
+            const meta = getCmMetricMeta(cmPopState.metric);
+            const flagEl = document.getElementById('cmPopFlag');
+            const titleEl = document.getElementById('cmPopTitle');
+            const srcEl = document.getElementById('cmPopSource');
+            if (flagEl && c) {
+                const iso2 = CM_ISO2_MAP[c.code];
+                flagEl.innerHTML = iso2
+                    ? `<img src="https://flagcdn.com/w20/${iso2}.png" srcset="https://flagcdn.com/w40/${iso2}.png 2x" alt="" width="18" height="13" class="w-[18px] h-[13px] object-cover rounded-[2px] border border-slate-200">`
+                    : `<span>${c.flag || ''}</span>`;
+            }
+            if (titleEl) {
+                titleEl.textContent = `${c ? c.name : cmPopState.code} · ${meta.label}`;
+            }
+            if (srcEl) {
+                srcEl.textContent = `출처: ${meta.source}`;
+            }
+        }
+
+        function renderCmBarChart(histDataArg = null) {
+            const histData = histDataArg || cmHistoryClientCache.get(cmPopState.code);
+            const meta = getCmMetricMeta(cmPopState.metric);
+            updateCmPopHeaderSkeleton();
+
+            const emptyEl = document.getElementById('cmPopEmpty');
+            const latestEl = document.getElementById('cmPopLatestVal');
+            const badgeEl = document.getElementById('cmPopChangeBadge');
+            const rangeEl = document.getElementById('cmPopRangeLabel');
+            const statsEl = document.getElementById('cmPopStats');
+            const canvas = document.getElementById('cmBarChartCanvas');
+            if (!canvas) return;
+
+            const rawList = histData?.series?.[meta.seriesKey] || [];
+            const limit = meta.isQuarterly ? cmPopState.quarterYears * 4 : cmPopState.annualYears;
+            const sliced = rawList.slice(-limit);
+
+            if (cmPopState.chartInstance) {
+                cmPopState.chartInstance.destroy();
+                cmPopState.chartInstance = null;
+            }
+
+            if (sliced.length === 0) {
+                if (emptyEl) emptyEl.classList.remove('hidden');
+                if (latestEl) latestEl.textContent = '-';
+                if (badgeEl) badgeEl.textContent = '';
+                if (rangeEl) rangeEl.textContent = '';
+                if (statsEl) statsEl.textContent = '시계열 데이터 없음';
+                return;
+            }
+            if (emptyEl) emptyEl.classList.add('hidden');
+
+            const labels = sliced.map(p => meta.isQuarterly ? formatQuarterShort(p.period) : String(p.year));
+            const values = sliced.map(p => meta.convert(p.value));
+            const first = values[0];
+            const latest = values[values.length - 1];
+            const firstLabel = labels[0];
+            const lastLabel = labels[labels.length - 1];
+
+            if (latestEl) latestEl.textContent = meta.formatVal(latest);
+            if (rangeEl) rangeEl.textContent = `${firstLabel} ~ ${lastLabel}`;
+
+            // 기간 변화 요약 배지
+            if (badgeEl) {
+                if (values.length >= 2) {
+                    const diff = latest - first;
+                    const periodDesc = meta.isQuarterly ? `${sliced.length}분기` : `${sliced.length}년`;
+                    if (meta.isRatioChange && first > 0) {
+                        const pct = ((latest / first) - 1) * 100;
+                        const color = pct > 0 ? 'text-red-600' : pct < 0 ? 'text-blue-600' : 'text-slate-500';
+                        const arrow = pct > 0 ? '▲' : pct < 0 ? '▼' : '-';
+                        badgeEl.className = `text-[11px] sm:text-xs font-semibold whitespace-nowrap ${color}`;
+                        badgeEl.textContent = `${periodDesc} ${arrow} ${Math.abs(pct).toFixed(1)}%`;
+                    } else {
+                        const color = diff > 0 ? 'text-red-600' : diff < 0 ? 'text-blue-600' : 'text-slate-500';
+                        const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '-';
+                        badgeEl.className = `text-[11px] sm:text-xs font-semibold whitespace-nowrap ${color}`;
+                        badgeEl.textContent = `${periodDesc} ${arrow} ${Math.abs(diff).toFixed(1)}%p`;
+                    }
+                } else {
+                    badgeEl.textContent = '';
+                }
+            }
+
+            // 최저 / 최고 통계
+            let minIdx = 0, maxIdx = 0;
+            for (let i = 1; i < values.length; i++) {
+                if (values[i] < values[minIdx]) minIdx = i;
+                if (values[i] > values[maxIdx]) maxIdx = i;
+            }
+            if (statsEl) {
+                statsEl.textContent = `최저 ${meta.formatVal(values[minIdx])} (${labels[minIdx]}) · 최고 ${meta.formatVal(values[maxIdx])} (${labels[maxIdx]})`;
+            }
+
+            // 막대 색상 설정
+            const highlightQuarterShort = cmPopState.quarter ? formatQuarterShort(cmPopState.quarter) : null;
+            const bgColors = values.map((v, idx) => {
+                const isLast = idx === values.length - 1;
+                if (meta.isGrowth) {
+                    if (v > 0) return isLast ? 'rgba(220, 38, 38, 0.9)' : 'rgba(239, 68, 68, 0.72)';
+                    if (v < 0) return isLast ? 'rgba(29, 78, 216, 0.9)' : 'rgba(59, 130, 246, 0.72)';
+                    return 'rgba(148, 163, 184, 0.65)';
+                }
+                return isLast ? 'rgba(29, 78, 216, 0.92)' : 'rgba(59, 130, 246, 0.65)';
+            });
+            const borderColors = values.map((v, idx) => {
+                if (meta.isQuarterly && highlightQuarterShort && labels[idx] === highlightQuarterShort) {
+                    return '#0f172a';
+                }
+                if (meta.isGrowth) {
+                    return v >= 0 ? 'rgba(185, 28, 28, 0.95)' : 'rgba(30, 64, 175, 0.95)';
+                }
+                return 'rgba(37, 99, 235, 0.9)';
+            });
+            const borderWidths = values.map((_, idx) => (
+                meta.isQuarterly && highlightQuarterShort && labels[idx] === highlightQuarterShort ? 2 : 0
+            ));
+
+            const ctx = canvas.getContext('2d');
+            cmPopState.chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: meta.label,
+                        data: values,
+                        backgroundColor: bgColors,
+                        borderColor: borderColors,
+                        borderWidth: borderWidths,
+                        borderRadius: 4,
+                        maxBarThickness: 28
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 220 },
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                            padding: 8,
+                            cornerRadius: 6,
+                            displayColors: false,
+                            callbacks: {
+                                title: (items) => {
+                                    const rawLbl = items[0]?.label || '';
+                                    return meta.isQuarterly ? `${rawLbl} 분기` : `${rawLbl}년`;
+                                },
+                                label: (item) => `${meta.label}: ${meta.formatVal(item.parsed.y)}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                color: '#64748b',
+                                font: { size: 10 },
+                                maxRotation: 0,
+                                autoSkip: true,
+                                maxTicksLimit: 10
+                            }
+                        },
+                        y: {
+                            beginAtZero: !meta.isGrowth,
+                            grid: {
+                                color: (c) => (c.tick && c.tick.value === 0 ? 'rgba(100, 116, 139, 0.45)' : 'rgba(226, 232, 240, 0.7)'),
+                                lineWidth: (c) => (c.tick && c.tick.value === 0 ? 1.5 : 1)
+                            },
+                            ticks: {
+                                color: '#64748b',
+                                font: { size: 10 },
+                                maxTicksLimit: 5,
+                                callback: (val) => meta.formatTick(Number(val))
+                            }
+                        }
+                    }
+                }
+            });
         }
     </script>
 </body>

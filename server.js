@@ -1100,6 +1100,146 @@ async function getPolicyRatesData() {
     return payload;
 }
 
+// 3-4. 특정 국가 최대 22년 연간 + 5년 분기 시계열 조회 (/api/country-history?code=USA)
+const CH_BRICS_SET = new Set(['BRA', 'RUS', 'IND', 'CHN', 'ZAF']);
+const chHistoryCache = new Map();
+
+async function getCountryHistoryData(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!CM_CODES_SET.has(code)) {
+        throw new Error(`지원하지 않는 국가 코드입니다: ${code}`);
+    }
+    const cached = chHistoryCache.get(code);
+    if (cached && Date.now() < cached.expiresAt) return cached.data;
+
+    const nowYear = new Date().getFullYear();
+    const maxAnnualYear = nowYear - 1;
+    const minAnnualYear = maxAnnualYear - 21;
+    const wbFromYear = minAnnualYear - 1;
+    const qStartPeriod = `${nowYear - 6}-Q1`;
+    const ua = { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' };
+    const oecdDf = CH_BRICS_SET.has(code)
+        ? 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20'
+        : 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD';
+
+    const [
+        imfGdpRes,
+        imfGrowthRes,
+        imfDebtRes,
+        wbGniRes,
+        wbRealGdpRes,
+        wbNomLcuRes,
+        oecdRealQRes,
+        oecdNomQRes
+    ] = await Promise.allSettled([
+        cmFetchWithTimeout(`https://www.imf.org/external/datamapper/api/v1/NGDPD/${code}`, { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH/${code}`, { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://www.imf.org/external/datamapper/api/v1/GGXWDG_NGDP/${code}`, { headers: { ...ua, Accept: 'application/json' } }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
+        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,${oecdDf},/Q..${code}...B1GQ......G1+GY.?startPeriod=${qStartPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
+        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA,/Q.Y+N.${code}.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102?startPeriod=${qStartPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null)
+    ]);
+
+    const extractImf = (res, key, decimals = 1) => {
+        if (res.status !== 'fulfilled') return [];
+        const obj = res.value?.values?.[key]?.[code];
+        if (!obj) return [];
+        return Object.entries(obj)
+            .map(([y, v]) => ({ year: Number(y), value: Number(v) }))
+            .filter(p => !isNaN(p.year) && !isNaN(p.value) && p.year >= minAnnualYear && p.year <= maxAnnualYear)
+            .sort((a, b) => a.year - b.year)
+            .map(p => ({ year: p.year, value: Number(p.value.toFixed(decimals)) }));
+    };
+
+    const gdpNominal = extractImf(imfGdpRes, 'NGDPD', 1);
+    const annualRealGrowth = extractImf(imfGrowthRes, 'NGDP_RPCH', 2);
+    const debtToGdp = extractImf(imfDebtRes, 'GGXWDG_NGDP', 1);
+
+    const extractWb = (res, transform) => {
+        if (res.status !== 'fulfilled' || !Array.isArray(res.value?.value)) return [];
+        const map = new Map();
+        for (const r of res.value.value) {
+            const y = Number(r.TIME_PERIOD);
+            const v = Number(r.OBS_VALUE);
+            if (!isNaN(y) && !isNaN(v) && y >= minAnnualYear && y <= maxAnnualYear) map.set(y, transform(v));
+        }
+        return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([year, value]) => ({ year, value }));
+    };
+
+    const gniPerCapita = extractWb(wbGniRes, v => Math.round(v));
+    const gdpReal = extractWb(wbRealGdpRes, v => Number((v / 1e9).toFixed(1)));
+
+    const annualNominalGrowth = [];
+    if (wbNomLcuRes.status === 'fulfilled' && Array.isArray(wbNomLcuRes.value?.value)) {
+        const lcu = {};
+        for (const r of wbNomLcuRes.value.value) {
+            const y = Number(r.TIME_PERIOD);
+            const v = Number(r.OBS_VALUE);
+            if (!isNaN(y) && !isNaN(v) && v > 0) lcu[y] = v;
+        }
+        for (let y = minAnnualYear; y <= maxAnnualYear; y++) {
+            if (lcu[y] > 0 && lcu[y - 1] > 0) {
+                annualNominalGrowth.push({ year: y, value: Number((((lcu[y] / lcu[y - 1]) - 1) * 100).toFixed(2)) });
+            }
+        }
+    }
+
+    const qRealParsed = (oecdRealQRes.status === 'fulfilled' && typeof oecdRealQRes.value === 'string')
+        ? cmParseOecdDualXml(oecdRealQRes.value)
+        : { GY: {}, G1: {} };
+    const mapQuarterObj = (obj) => Object.entries(obj || {})
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .slice(-24)
+        .map(([period, value]) => ({ period, value }));
+    const quarterlyRealQoq = mapQuarterObj(qRealParsed.G1[code]);
+    const quarterlyRealYoy = mapQuarterObj(qRealParsed.GY[code]);
+
+    const nomLevelsAll = (oecdNomQRes.status === 'fulfilled' && typeof oecdNomQRes.value === 'string')
+        ? cmParseOecdNominalLevelsXml(oecdNomQRes.value)
+        : {};
+    const ySeries = nomLevelsAll[code]?.Y || {};
+    const nSeries = nomLevelsAll[code]?.N || {};
+    const allNomPeriods = [...new Set([...Object.keys(ySeries), ...Object.keys(nSeries)])].sort();
+    const quarterlyNominalQoq = [];
+    const quarterlyNominalYoy = [];
+    for (const p of allNomPeriods) {
+        const pq = cmPrevQuarter(p);
+        const pyq = cmPrevYearQuarter(p);
+        if (ySeries[p] > 0 && ySeries[pq] > 0) {
+            quarterlyNominalQoq.push({ period: p, value: Number((((ySeries[p] / ySeries[pq]) - 1) * 100).toFixed(2)) });
+        }
+        const ySrc = (ySeries[p] > 0 && ySeries[pyq] > 0) ? ySeries : nSeries;
+        if (ySrc[p] > 0 && ySrc[pyq] > 0) {
+            quarterlyNominalYoy.push({ period: p, value: Number((((ySrc[p] / ySrc[pyq]) - 1) * 100).toFixed(2)) });
+        }
+    }
+
+    const payload = {
+        ok: true,
+        code,
+        updatedAt: new Date().toISOString(),
+        series: {
+            gdpNominal,
+            gdpReal,
+            annualRealGrowth,
+            annualNominalGrowth,
+            gniPerCapita,
+            debtToGdp,
+            quarterlyRealQoq,
+            quarterlyRealYoy,
+            quarterlyNominalQoq: quarterlyNominalQoq.slice(-24),
+            quarterlyNominalYoy: quarterlyNominalYoy.slice(-24)
+        }
+    };
+
+    if (gdpNominal.length > 0 || debtToGdp.length > 0 || gniPerCapita.length > 0) {
+        chHistoryCache.set(code, { data: payload, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
+    }
+    return payload;
+}
+
 // 4. HTTP 서버 구동
 const server = http.createServer(async (req, res) => {
     // CORS 헤더 설정 (file:/// 또는 타 포트 접근 허용)
@@ -1162,6 +1302,28 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/country-macro') {
         try {
             const data = await getCountryMacroData();
+            res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'public, max-age=86400'
+            });
+            res.end(JSON.stringify(data));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+        return;
+    }
+
+    // API: 특정 국가 최대 22년 연간 + 5년 분기 시계열 조회 (/api/country-history?code=USA)
+    if (pathname === '/api/country-history') {
+        const code = parsedUrl.searchParams.get('code');
+        if (!code) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: 'code 파라미터가 필요합니다.' }));
+            return;
+        }
+        try {
+            const data = await getCountryHistoryData(code);
             res.writeHead(200, {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Cache-Control': 'public, max-age=86400'
