@@ -4355,7 +4355,8 @@
             metric: null,
             quarter: null,
             anchorEl: null,
-            annualYears: 10,     // 기본 10년 (3년 ~ 지표 최대치 또는 'all')
+            lastHistData: null,
+            annualYears: 10,     // 기본 10년 (10년 ~ 지표 최대치 또는 'all')
             quarterYears: 3,     // 분기 기본 3년=12분기 (1년 ~ 최대 20년 또는 'all')
             hoverTimer: null,
             closeTimer: null,
@@ -4512,8 +4513,8 @@
             }
             const promise = (async () => {
                 const endpoints = [
-                    `/api/country-history?code=${encodeURIComponent(code)}&v=2`,
-                    `https://earnings.bad-none.workers.dev/api/country-history?code=${encodeURIComponent(code)}&v=2`
+                    `/api/country-history?code=${encodeURIComponent(code)}&v=3`,
+                    `https://earnings.bad-none.workers.dev/api/country-history?code=${encodeURIComponent(code)}&v=3`
                 ];
                 for (const url of endpoints) {
                     try {
@@ -4521,7 +4522,9 @@
                         if (!res.ok) continue;
                         const json = await res.json();
                         if (json && json.ok && json.series) {
-                            cmHistoryClientCache.set(code, json);
+                            if (json.hasQuarterly !== false) {
+                                cmHistoryClientCache.set(code, json);
+                            }
                             return json;
                         }
                     } catch (_) {}
@@ -4536,15 +4539,55 @@
             }
         }
 
-        function getCmPopBounds() {
+        function getCmTableQuarterlyFallback(code, seriesKey) {
+            const c = getCmCountryByCode(code);
+            if (!c) return [];
+            const mapByKey = {
+                quarterlyRealQoq: c.quarterlyQoq,
+                quarterlyRealYoy: c.quarterlyYoy,
+                quarterlyNominalQoq: c.quarterlyNominalQoq,
+                quarterlyNominalYoy: c.quarterlyNominalYoy
+            };
+            const qObj = mapByKey[seriesKey];
+            if (!qObj || typeof qObj !== 'object') return [];
+            return Object.entries(qObj)
+                .filter(([, v]) => v != null && !isNaN(Number(v)))
+                .sort((a, b) => a[0].localeCompare(b[0]))
+                .map(([period, value]) => ({ period, value: Number(value) }));
+        }
+
+        function getCmSeriesList(histData, meta) {
+            const fromApi = histData?.series?.[meta.seriesKey] || [];
+            if (fromApi.length > 0) return fromApi;
+            if (meta.isQuarterly) {
+                return getCmTableQuarterlyFallback(cmPopState.code, meta.seriesKey);
+            }
+            return [];
+        }
+
+        function getCmCurrentHistData(histDataArg = null) {
+            if (histDataArg) return histDataArg;
+            if (cmPopState.code && cmHistoryClientCache.has(cmPopState.code)) {
+                return cmHistoryClientCache.get(cmPopState.code);
+            }
+            if (cmPopState.lastHistData && cmPopState.lastHistData.code === cmPopState.code) {
+                return cmPopState.lastHistData;
+            }
+            return null;
+        }
+
+        function getCmPopBounds(histDataArg = null) {
             const isQ = cmPopState.metric === 'quarterly';
-            const minYears = isQ ? 1 : 3;
-            const histData = cmPopState.code ? cmHistoryClientCache.get(cmPopState.code) : null;
-            if (!histData || !cmPopState.metric) {
+            const minYears = isQ ? 1 : 10;
+            const histData = getCmCurrentHistData(histDataArg);
+            if (!cmPopState.metric) {
                 return { minYears, maxYears: isQ ? 20 : 66, loaded: false, totalPoints: 0 };
             }
             const meta = getCmMetricMeta(cmPopState.metric);
-            const rawList = histData.series?.[meta.seriesKey] || [];
+            const rawList = getCmSeriesList(histData, meta);
+            if (!histData && rawList.length === 0) {
+                return { minYears, maxYears: isQ ? 20 : 66, loaded: false, totalPoints: 0 };
+            }
             if (rawList.length === 0) {
                 return { minYears, maxYears: minYears, loaded: true, totalPoints: 0 };
             }
@@ -4557,9 +4600,9 @@
             };
         }
 
-        function getCmEffectiveYears() {
+        function getCmEffectiveYears(histDataArg = null) {
             const isQ = cmPopState.metric === 'quarterly';
-            const { minYears, maxYears } = getCmPopBounds();
+            const { minYears, maxYears } = getCmPopBounds(histDataArg);
             const raw = isQ ? cmPopState.quarterYears : cmPopState.annualYears;
             if (raw === 'all') return maxYears;
             return Math.max(minYears, Math.min(maxYears, Number(raw) || (isQ ? 3 : 10)));
@@ -4576,17 +4619,17 @@
             renderCmBarChart();
         }
 
-        function renderCmPopYearControls() {
+        function renderCmPopYearControls(histDataArg = null) {
             const presetBox = document.getElementById('cmPopPresetBtns');
             const displayEl = document.getElementById('cmPopYearDisplay');
             const minusBtn = document.getElementById('cmPopYearMinus');
             const plusBtn = document.getElementById('cmPopYearPlus');
             const isQ = cmPopState.metric === 'quarterly';
-            const { minYears, maxYears, loaded } = getCmPopBounds();
+            const { minYears, maxYears, loaded } = getCmPopBounds(histDataArg);
             const rawVal = isQ ? cmPopState.quarterYears : cmPopState.annualYears;
-            const effective = getCmEffectiveYears();
+            const effective = getCmEffectiveYears(histDataArg);
             const isAllSelected = rawVal === 'all' || (loaded && effective >= maxYears);
-            const presets = isQ ? [1, 3, 5, 10, 'all'] : [5, 10, 20, 30, 'all'];
+            const presets = isQ ? [1, 3, 5, 10, 'all'] : [10, 20, 30, 40, 'all'];
 
             if (displayEl) {
                 displayEl.textContent = `${effective}년`;
@@ -4741,7 +4784,7 @@
                 return {
                     seriesKey: key,
                     label,
-                    source: 'OECD QNA',
+                    source: 'FRED · OECD QNA',
                     isGrowth: true,
                     isQuarterly: true,
                     diffUnit: '%p',
@@ -4785,10 +4828,11 @@
         }
 
         function renderCmBarChart(histDataArg = null) {
-            const histData = histDataArg || cmHistoryClientCache.get(cmPopState.code);
+            const histData = getCmCurrentHistData(histDataArg);
+            if (histData) cmPopState.lastHistData = histData;
             const meta = getCmMetricMeta(cmPopState.metric);
             updateCmPopHeaderSkeleton();
-            renderCmPopYearControls();
+            renderCmPopYearControls(histData);
 
             const emptyEl = document.getElementById('cmPopEmpty');
             const latestEl = document.getElementById('cmPopLatestVal');
@@ -4798,9 +4842,9 @@
             const canvas = document.getElementById('cmBarChartCanvas');
             if (!canvas) return;
 
-            const rawList = histData?.series?.[meta.seriesKey] || [];
+            const rawList = getCmSeriesList(histData, meta);
             const rawSetting = meta.isQuarterly ? cmPopState.quarterYears : cmPopState.annualYears;
-            const effectiveYears = getCmEffectiveYears();
+            const effectiveYears = getCmEffectiveYears(histData);
             const limit = rawSetting === 'all' ? rawList.length : (meta.isQuarterly ? effectiveYears * 4 : effectiveYears);
             const sliced = rawList.slice(-limit);
 

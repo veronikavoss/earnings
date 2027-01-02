@@ -1252,8 +1252,111 @@ async function handleCountryMacroApi() {
 }
 
 // 1-4. 특정 국가 전 기간 연간(1960~최신) + 최대 20년(80분기) 분기 시계열 조회 (/api/country-history?code=USA)
+// 분기 시계열은 요청 제한이 없는 FRED 공식 시계열을 1차 소스로 사용하고, 미커버 국가/항목만 OECD SDMX 폴백
 const CH_BRICS_SET = new Set(['BRA', 'RUS', 'IND', 'CHN', 'ZAF']);
+const CH_FRED_QNA_MAP = {
+    USA: { realLevel: 'GDPC1', nomLevel: 'GDP' },
+    DEU: { realLevel: 'CLVMNACSCAB1GQDE', nomLevel: 'CPMNACSCAB1GQDE' },
+    JPN: { realLevel: 'NGDPRSAXDCJPQ', nomLevel: 'NGDPSAXDCJPQ' },
+    GBR: { realLevel: 'NGDPRSAXDCGBQ', nomLevel: 'NGDPSAXDCGBQ' },
+    FRA: { realLevel: 'CLVMNACSCAB1GQFR', nomLevel: 'CPMNACSCAB1GQFR' },
+    ITA: { realLevel: 'CLVMNACSCAB1GQIT', nomLevel: 'CPMNACSCAB1GQIT' },
+    CAN: { realLevel: 'NGDPRSAXDCCAQ', nomLevel: 'NGDPSAXDCCAQ' },
+    BRA: { realLevel: 'NGDPRSAXDCBRQ', nomLevel: 'NGDPSAXDCBRQ' },
+    ESP: { realLevel: 'CLVMNACSCAB1GQES', nomLevel: 'CPMNACSCAB1GQES' },
+    KOR: { realLevel: 'NGDPRSAXDCKRQ', nomLevel: 'NGDPSAXDCKRQ' },
+    AUS: { realLevel: 'NGDPRSAXDCAUQ', nomLevel: 'NGDPSAXDCAUQ' },
+    MEX: { realLevel: 'NGDPRSAXDCMXQ', nomLevel: 'NGDPSAXDCMXQ', nomNsaLevel: 'NGDPNSAXDCMXQ' },
+    TUR: { realLevel: 'NGDPRSAXDCTRQ', realQoq: 'NAEXKP01TRQ657S', nomLevel: 'NGDPSAXDCTRQ' },
+    NLD: { realLevel: 'CLVMNACSCAB1GQNL', nomLevel: 'CPMNACSCAB1GQNL' },
+    CHE: { realLevel: 'CLVMNACSCAB1GQCH', nomLevel: 'CPMNACSCAB1GQCH' },
+    POL: { realLevel: 'CLVMNACSCAB1GQPL', nomLevel: 'CPMNACSCAB1GQPL' },
+    BEL: { realLevel: 'CLVMNACSCAB1GQBE', nomLevel: 'CPMNACSCAB1GQBE' },
+    SWE: { realLevel: 'CLVMNACSCAB1GQSE', nomLevel: 'CPMNACSCAB1GQSE' },
+    AUT: { realLevel: 'CLVMNACSCAB1GQAT', nomLevel: 'CPMNACSCAB1GQAT' },
+    NOR: { realLevel: 'CLVMNACSCAB1GQNO', nomLevel: 'CPMNACSCAB1GQNO' },
+    DNK: { realLevel: 'CLVMNACSCAB1GQDK', nomLevel: 'CPMNACSCAB1GQDK' },
+    ZAF: { realLevel: 'NGDPRSAXDCZAQ', nomLevel: 'NGDPSAXDCZAQ' },
+    CZE: { realLevel: 'CLVMNACSCAB1GQCZ', nomLevel: 'CPMNACSCAB1GQCZ' },
+    PRT: { realLevel: 'CLVMNACSCAB1GQPT', nomLevel: 'CPMNACSCAB1GQPT' },
+    FIN: { realLevel: 'CLVMNACSCAB1GQFI', nomLevel: 'CPMNACSCAB1GQFI' },
+    HUN: { realLevel: 'CLVMNACSCAB1GQHU', nomLevel: 'CPMNACSCAB1GQHU' },
+    LUX: { realLevel: 'CLVMNACSCAB1GQLU', nomLevel: 'CPMNACSCAB1GQLU' },
+    LTU: { realLevel: 'CLVMNACSCAB1GQLT', nomLevel: 'CPMNACSCAB1GQLT' },
+    SVN: { realLevel: 'CLVMNACSCAB1GQSI', nomLevel: 'CPMNACSCAB1GQSI' },
+    LVA: { realLevel: 'CLVMNACSCAB1GQLV', nomLevel: 'CPMNACSCAB1GQLV' },
+    EST: { realLevel: 'CLVMNACSCAB1GQEE', nomLevel: 'CPMNACSCAB1GQEE' },
+    IND: { realQoq: 'NAEXKP01INQ657S', realNsaLevel: 'NGDPRNSAXDCINQ', nomNsaLevel: 'NGDPNSAXDCINQ' },
+    RUS: { realNsaLevel: 'NGDPRNSAXDCRUQ', nomNsaLevel: 'NGDPNSAXDCRUQ' },
+    IRL: { realQoq: 'NAEXKP01IEQ657S' },
+    ISR: { realQoq: 'NAEXKP01ILQ657S' },
+    CHL: { realQoq: 'NAEXKP01CLQ657S' },
+    GRC: { realQoq: 'NAEXKP01GRQ657S' },
+    NZL: { realQoq: 'NAEXKP01NZQ657S' },
+    SVK: { realQoq: 'NAEXKP01SKQ657S' },
+    ISL: { realQoq: 'NAEXKP01ISQ657S' },
+    CHN: { nomNsaLevel: 'CHNGDPNQDSMEI' }
+};
 const chHistoryCache = new Map();
+
+function chDateToQuarter(dateStr) {
+    const m = String(dateStr || '').match(/^(\d{4})-(\d{2})-\d{2}$/);
+    if (!m) return null;
+    const q = Math.floor((Number(m[2]) - 1) / 3) + 1;
+    return (q >= 1 && q <= 4) ? `${Number(m[1])}-Q${q}` : null;
+}
+
+async function chFetchFredQuarterMap(seriesId, ua) {
+    if (!seriesId) return null;
+    try {
+        const res = await cmFetchWithTimeout(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(seriesId)}`, { headers: ua }, 7500);
+        if (!res.ok) return null;
+        const text = await res.text();
+        if (!text.startsWith('observation_date')) return null;
+        const out = {};
+        const lines = text.trim().split('\n');
+        for (let i = 1; i < lines.length; i++) {
+            const parts = lines[i].trim().split(',');
+            if (parts.length < 2) continue;
+            const val = parseFloat(parts[1]);
+            if (isNaN(val)) continue;
+            const q = chDateToQuarter(parts[0]);
+            if (q) out[q] = val;
+        }
+        return Object.keys(out).length > 0 ? out : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function chBuildGrowthFromLevels(saMap, nsaMap) {
+    const qoq = {};
+    const yoy = {};
+    for (const p of Object.keys(saMap || {}).sort()) {
+        const pq = cmPrevQuarter(p);
+        const pyq = cmPrevYearQuarter(p);
+        if (saMap[p] > 0 && saMap[pq] > 0) qoq[p] = Number((((saMap[p] / saMap[pq]) - 1) * 100).toFixed(2));
+        if (saMap[p] > 0 && saMap[pyq] > 0) yoy[p] = Number((((saMap[p] / saMap[pyq]) - 1) * 100).toFixed(2));
+    }
+    for (const p of Object.keys(nsaMap || {}).sort()) {
+        if (yoy[p] != null) continue;
+        const pyq = cmPrevYearQuarter(p);
+        if (nsaMap[p] > 0 && nsaMap[pyq] > 0) yoy[p] = Number((((nsaMap[p] / nsaMap[pyq]) - 1) * 100).toFixed(2));
+    }
+    return { qoq, yoy };
+}
+
+function chCompoundYoyFromQoq(qoqMap) {
+    const yoy = {};
+    for (const p of Object.keys(qoqMap || {}).sort()) {
+        const p1 = cmPrevQuarter(p), p2 = cmPrevQuarter(p1), p3 = cmPrevQuarter(p2);
+        if (qoqMap[p] != null && qoqMap[p1] != null && qoqMap[p2] != null && qoqMap[p3] != null) {
+            const factor = (1 + qoqMap[p] / 100) * (1 + qoqMap[p1] / 100) * (1 + qoqMap[p2] / 100) * (1 + qoqMap[p3] / 100);
+            yoy[p] = Number(((factor - 1) * 100).toFixed(2));
+        }
+    }
+    return yoy;
+}
 
 async function fetchCountryHistoryData(rawCode) {
     const code = String(rawCode || '').trim().toUpperCase();
@@ -1269,6 +1372,9 @@ async function fetchCountryHistoryData(rawCode) {
     const wbFromYear = 1959;
     const qStartPeriod = `${nowYear - 21}-Q1`;
     const ua = { 'User-Agent': 'Mozilla/5.0 (compatible; EarningsViewer/1.0)' };
+    const fredCfg = CH_FRED_QNA_MAP[code] || {};
+    const needOecdReal = !fredCfg.realLevel && !fredCfg.realQoq && !fredCfg.realNsaLevel;
+    const needOecdNom = !fredCfg.nomLevel && !fredCfg.nomNsaLevel;
     const oecdDf = CH_BRICS_SET.has(code)
         ? 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_G20'
         : 'DSD_NAMAIN1@DF_QNA_EXPENDITURE_GROWTH_OECD';
@@ -1280,6 +1386,11 @@ async function fetchCountryHistoryData(rawCode) {
         wbGniRes,
         wbRealGdpRes,
         wbNomLcuRes,
+        fredRealLvlRes,
+        fredRealNsaRes,
+        fredRealQoqRes,
+        fredNomLvlRes,
+        fredNomNsaRes,
         oecdRealQRes,
         oecdNomQRes
     ] = await Promise.allSettled([
@@ -1289,8 +1400,17 @@ async function fetchCountryHistoryData(rawCode) {
         cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GNP_PCAP_CD&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
         cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_KD&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
         cmFetchWithTimeout(`https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WDI&INDICATOR=WB_WDI_NY_GDP_MKTP_CN&REF_AREA=${code}&timePeriodFrom=${wbFromYear}&timePeriodTo=${nowYear}`, { headers: ua }).then(r => r.ok ? r.json() : null),
-        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,${oecdDf},/Q..${code}...B1GQ......G1+GY.?startPeriod=${qStartPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null),
-        cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA,/Q.Y+N.${code}.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102?startPeriod=${qStartPeriod}`, { headers: ua }, 9000).then(r => r.ok ? r.text() : null)
+        chFetchFredQuarterMap(fredCfg.realLevel, ua),
+        chFetchFredQuarterMap(fredCfg.realNsaLevel, ua),
+        chFetchFredQuarterMap(fredCfg.realQoq, ua),
+        chFetchFredQuarterMap(fredCfg.nomLevel, ua),
+        chFetchFredQuarterMap(fredCfg.nomNsaLevel, ua),
+        needOecdReal
+            ? cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,${oecdDf},/Q..${code}...B1GQ......G1+GY.?startPeriod=${qStartPeriod}`, { headers: ua }, 8000).then(r => r.ok ? r.text() : null)
+            : Promise.resolve(null),
+        needOecdNom
+            ? cmFetchWithTimeout(`https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,DSD_NAMAIN1@DF_QNA,/Q.Y+N.${code}.S1.S1.B1GQ._Z._Z._Z.XDC.V.N.T0102?startPeriod=${qStartPeriod}`, { headers: ua }, 8000).then(r => r.ok ? r.text() : null)
+            : Promise.resolve(null)
     ]);
 
     const extractImf = (res, key, decimals = 1) => {
@@ -1337,40 +1457,57 @@ async function fetchCountryHistoryData(rawCode) {
         }
     }
 
-    const qRealParsed = (oecdRealQRes.status === 'fulfilled' && typeof oecdRealQRes.value === 'string')
-        ? cmParseOecdDualXml(oecdRealQRes.value)
-        : { GY: {}, G1: {} };
+    const fredRealLvl = fredRealLvlRes.status === 'fulfilled' ? fredRealLvlRes.value : null;
+    const fredRealNsa = fredRealNsaRes.status === 'fulfilled' ? fredRealNsaRes.value : null;
+    const fredRealQoqRaw = fredRealQoqRes.status === 'fulfilled' ? fredRealQoqRes.value : null;
+    const realFromLevels = chBuildGrowthFromLevels(fredRealLvl, fredRealNsa);
+    const realQoqMap = { ...realFromLevels.qoq };
+    const realYoyMap = { ...realFromLevels.yoy };
+
+    if (fredRealQoqRaw) {
+        for (const [p, v] of Object.entries(fredRealQoqRaw)) {
+            realQoqMap[p] = Number(v.toFixed(2));
+        }
+        if (Object.keys(realYoyMap).length === 0) {
+            Object.assign(realYoyMap, chCompoundYoyFromQoq(realQoqMap));
+        }
+    }
+    if (oecdRealQRes.status === 'fulfilled' && typeof oecdRealQRes.value === 'string') {
+        const parsed = cmParseOecdDualXml(oecdRealQRes.value);
+        for (const [p, v] of Object.entries(parsed.G1[code] || {})) if (realQoqMap[p] == null) realQoqMap[p] = v;
+        for (const [p, v] of Object.entries(parsed.GY[code] || {})) if (realYoyMap[p] == null) realYoyMap[p] = v;
+    }
+
     const mapQuarterObj = (obj) => Object.entries(obj || {})
         .sort((a, b) => a[0].localeCompare(b[0]))
         .slice(-80)
         .map(([period, value]) => ({ period, value }));
-    const quarterlyRealQoq = mapQuarterObj(qRealParsed.G1[code]);
-    const quarterlyRealYoy = mapQuarterObj(qRealParsed.GY[code]);
 
-    const nomLevelsAll = (oecdNomQRes.status === 'fulfilled' && typeof oecdNomQRes.value === 'string')
-        ? cmParseOecdNominalLevelsXml(oecdNomQRes.value)
-        : {};
-    const ySeries = nomLevelsAll[code]?.Y || {};
-    const nSeries = nomLevelsAll[code]?.N || {};
-    const allNomPeriods = [...new Set([...Object.keys(ySeries), ...Object.keys(nSeries)])].sort();
-    const quarterlyNominalQoq = [];
-    const quarterlyNominalYoy = [];
-    for (const p of allNomPeriods) {
-        const pq = cmPrevQuarter(p);
-        const pyq = cmPrevYearQuarter(p);
-        if (ySeries[p] > 0 && ySeries[pq] > 0) {
-            quarterlyNominalQoq.push({ period: p, value: Number((((ySeries[p] / ySeries[pq]) - 1) * 100).toFixed(2)) });
-        }
-        const ySrc = (ySeries[p] > 0 && ySeries[pyq] > 0) ? ySeries : nSeries;
-        if (ySrc[p] > 0 && ySrc[pyq] > 0) {
-            quarterlyNominalYoy.push({ period: p, value: Number((((ySrc[p] / ySrc[pyq]) - 1) * 100).toFixed(2)) });
-        }
+    const quarterlyRealQoq = mapQuarterObj(realQoqMap);
+    const quarterlyRealYoy = mapQuarterObj(realYoyMap);
+
+    const fredNomLvl = fredNomLvlRes.status === 'fulfilled' ? fredNomLvlRes.value : null;
+    const fredNomNsa = fredNomNsaRes.status === 'fulfilled' ? fredNomNsaRes.value : null;
+    const nomFromLevels = chBuildGrowthFromLevels(fredNomLvl, fredNomNsa);
+    const nomQoqMap = { ...nomFromLevels.qoq };
+    const nomYoyMap = { ...nomFromLevels.yoy };
+
+    if (oecdNomQRes.status === 'fulfilled' && typeof oecdNomQRes.value === 'string') {
+        const nomLevelsAll = cmParseOecdNominalLevelsXml(oecdNomQRes.value);
+        const oecdNom = chBuildGrowthFromLevels(nomLevelsAll[code]?.Y || {}, nomLevelsAll[code]?.N || {});
+        for (const [p, v] of Object.entries(oecdNom.qoq)) if (nomQoqMap[p] == null) nomQoqMap[p] = v;
+        for (const [p, v] of Object.entries(oecdNom.yoy)) if (nomYoyMap[p] == null) nomYoyMap[p] = v;
     }
+
+    const quarterlyNominalQoq = mapQuarterObj(nomQoqMap);
+    const quarterlyNominalYoy = mapQuarterObj(nomYoyMap);
+    const hasQuarterly = quarterlyRealQoq.length > 0 || quarterlyRealYoy.length > 0 || quarterlyNominalQoq.length > 0 || quarterlyNominalYoy.length > 0;
 
     const payload = {
         ok: true,
         code,
         updatedAt: new Date().toISOString(),
+        hasQuarterly,
         series: {
             gdpNominal,
             gdpReal,
@@ -1380,13 +1517,14 @@ async function fetchCountryHistoryData(rawCode) {
             debtToGdp,
             quarterlyRealQoq,
             quarterlyRealYoy,
-            quarterlyNominalQoq: quarterlyNominalQoq.slice(-80),
-            quarterlyNominalYoy: quarterlyNominalYoy.slice(-80)
+            quarterlyNominalQoq,
+            quarterlyNominalYoy
         }
     };
 
     if (gdpNominal.length > 0 || debtToGdp.length > 0 || gniPerCapita.length > 0) {
-        chHistoryCache.set(code, { data: payload, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
+        const ttl = hasQuarterly ? 24 * 60 * 60 * 1000 : 60 * 1000;
+        chHistoryCache.set(code, { data: payload, expiresAt: Date.now() + ttl });
     }
     return payload;
 }
@@ -1402,12 +1540,15 @@ async function handleCountryHistoryApi(request) {
     }
     try {
         const data = await fetchCountryHistoryData(code);
+        const cacheHeader = data.hasQuarterly
+            ? 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400'
+            : 'public, max-age=60';
         return new Response(JSON.stringify(data), {
             status: 200,
             headers: {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Access-Control-Allow-Origin': '*',
-                'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400'
+                'Cache-Control': cacheHeader
             }
         });
     } catch (err) {
