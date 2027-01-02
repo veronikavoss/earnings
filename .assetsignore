@@ -1,8 +1,11 @@
 worker.js
 server.js
 functions/
+.git
 .git/
 .gitignore
+.wrangler/
+node_modules/
 start.bat
 wrangler.toml
 *.md
